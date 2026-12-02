@@ -1411,7 +1411,7 @@ function applyNomes(){for(const k in EDITS){if(!k.endsWith("|__nome"))continue;l
 async function loadAdminEdits(){if((!ADMIN_KEY&&!PROF)||!sb)return;const {data,error}=await sb.rpc("admin_edicoes",{p_key:ADMIN_KEY});if(!error&&data)EDS_ALL=data;if(st.view==="review")drawReview()}
 function songReady(s){return !(s&&s.c!=null&&!s.completa)}
 /* ===== atualizar o app (o instalado no celular às vezes fica preso numa versão antiga) ===== */
-const APP_BUILD="24/11 17:30";
+const APP_BUILD="01/12 20:00";
 async function appAtualizar(auto){
   if(auto){try{const t=+sessionStorage.getItem("sc-upd")||0;if(Date.now()-t<90000)return;sessionStorage.setItem("sc-upd",String(Date.now()))}catch(e){return}}
   toast("Atualizando o app…");
@@ -1440,6 +1440,7 @@ function vers(s){if(!songReady(s))return[{k:"completa",label:"Completa",lines:[]
     for(const lb of VER_BASE){const e=EDITS[s.id+"|"+lb];if(!e||v.some(x=>x.label===lb))continue;let k=lb.toLowerCase();if(v.some(x=>x.k===k))k+="2";
       const nv={k,label:lb,lines:parseChordText(e.texto),key:e.tom||undefined,edited:true,added:true};
       if(lb==="Completa")v.unshift(nv);else{const i=v.findIndex(x=>x.label==="Completa");v.splice(i+1,0,nv)}}
+    {const mv=minhaDe(s.id);if(mv&&mv.texto)v.push({k:"minha",label:"Minha versão",lines:parseChordText(mv.texto),key:mv.tom||undefined,mine:true})}
     if(!v.length)v.push({k:"completa",label:"Completa",lines:[]});s.vers=v}return s.vers}
 const VER_BASE=["Completa","Simplificada"];
 function curVer(s){const vs=vers(s);return vs.find(v=>v.k===st.ver)||(st.ver==="simplificada"&&vs.find(v=>/simplif/i.test(v.label)))||vs[0]}
@@ -1491,17 +1492,20 @@ let store={plan:"free",reps:[],fav:[],hist:[]};
 try{const s=JSON.parse(localStorage.getItem("rpc2")||"null");if(s)store=Object.assign(store,s);
   const p=JSON.parse(localStorage.getItem("rpc2p")||"null");if(p){st.fs=p.fs||st.fs;st.fit=p.fit!==false;st.ver=p.ver||st.ver}}catch(e){}
 for(const r of store.reps) for(const it of r.items) if(typeof it.id==="number") it.id="s"+it.id;
-store.fav=store.fav||[];store.hist=store.hist||[];
+store.fav=store.fav||[];store.hist=store.hist||[];store.minhas=store.minhas||{};
+const minhaDe=id=>(store.minhas||{})[id];
+/* minhas versões: vale a mais recente de cada música (apagada = {del:true}) */
+function mergeMinhas(a,b){const o={...(b||{})};for(const[k,v] of Object.entries(a||{})){if(!o[k]||(v&&v.t||0)>(o[k].t||0))o[k]=v}return o}
 // sem repertório de exemplo: cada pessoa monta o seu. Remove o exemplo antigo de quem nunca mexeu nele
 store.reps=store.reps.filter(r=>!r.example);
-const save=()=>{if(USER)store.dirty=Date.now();try{localStorage.setItem("rpc2",JSON.stringify(store));localStorage.setItem("rpc2p",JSON.stringify({fs:st.fs,fit:st.fit,ver:st.ver}))}catch(e){};if(USER)syncPush()};
+const save=()=>{if(USER)store.dirty=Date.now();try{localStorage.setItem("rpc2",JSON.stringify(store));localStorage.setItem("rpc2p",JSON.stringify({fs:st.fs,fit:st.fit,ver:st.ver}))}catch(e){};if(USER)syncPush();if(window.bandaAoSalvar)bandaAoSalvar()};
 delete store.plan;
 const cobrando=()=>CFG.cobranca===true||(CFG.cobranca==null&&!CFG._lido);
 const isPro=()=>PREMIUM||PROF||!cobrando();
 const aulasOn=()=>CFG.aulas_ativo===true;
 const temAulas=()=>aulasOn()&&(PROF||!cobrando()||(PREMIUM&&PLANO.nivel==="aulas"));
 const semRep=()=>!isPro()&&FREE_REPS<1;
-const repsUsados=()=>store.reps.filter(r=>!r.example).length;
+const repsUsados=()=>store.reps.filter(r=>!r.example&&!(r.banda&&!r.dono)).length;
 const repsCheios=()=>!isPro()&&repsUsados()>=FREE_REPS;
 const repById=id=>store.reps.find(r=>r.id===id);
 const meta={}; // bpm/aula por música (do banco)
@@ -1730,16 +1734,16 @@ function dedupReps(L){const vis=new Set(),out=[];for(const r of L||[]){if(!r||!A
 function mergeStore(srv){
   const del=new Set(store.del||[]);const sv=(srv.reps||[]).filter(r=>!del.has(r.id));
   const uni=(a,b,n)=>[...new Set([...(a||[]),...(b||[])])].slice(0,n);
-  if(!store.dirty) return{...store,reps:dedupReps(sv),fav:(srv.fav||store.fav||[]).slice(0,2000),hist:uni(store.hist,srv.hist,30)};
+  if(!store.dirty) return{...store,reps:dedupReps(sv),fav:(srv.fav||store.fav||[]).slice(0,2000),hist:uni(store.hist,srv.hist,30),minhas:mergeMinhas(store.minhas,srv.minhas)};
   const loc=store.reps.filter(r=>!r.example&&!del.has(r.id)),byL=new Map(loc.map(r=>[r.id,r]));
   const reps=[...sv.map(r=>byL.get(r.id)||r),...loc.filter(r=>!sv.some(x=>x.id===r.id))];
-  return{...store,reps:dedupReps(reps),fav:uni(store.fav,srv.fav,2000),hist:uni(store.hist,srv.hist,30)};
+  return{...store,reps:dedupReps(reps),fav:uni(store.fav,srv.fav,2000),hist:uni(store.hist,srv.hist,30),minhas:mergeMinhas(store.minhas,srv.minhas)};
 }
 let _pullT=0;
 async function syncPull(){if(!USER)return;_pullT=Date.now();
   const {data,error}=await sb.from("aluno_dados").select("dados").eq("user_id",USER.id).maybeSingle();
   if(error)return;
-  if(data&&data.dados&&data.dados.reps){store=mergeStore(data.dados)}else store.reps=dedupReps(store.reps);
+  if(data&&data.dados&&data.dados.reps){store=mergeStore(data.dados);SONGS.forEach(s=>{if(s.vers&&(s.vers.some(v=>v.mine)||minhaDe(s.id)))delete s.vers})}else store.reps=dedupReps(store.reps);store.minhas=store.minhas||{};
   for(const r of store.reps) for(const it of r.items) if(typeof it.id==="number") it.id="s"+it.id;
   try{localStorage.setItem("rpc2",JSON.stringify(store))}catch(e){}
   syncPush(true);if(["home","rep"].includes(st.view))draw();
@@ -1749,7 +1753,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 let _syncT=null;
 function syncPush(agora){if(!USER||!sb)return;clearTimeout(_syncT);_syncT=setTimeout(async()=>{
   const md=USER.user_metadata||{};
-  const marca=store.dirty;const {error}=await sb.from("aluno_dados").upsert({user_id:USER.id,nome:md.full_name||md.name||myName||null,dados:{reps:store.reps,fav:store.fav,hist:store.hist},atualizado:new Date().toISOString()});
+  const marca=store.dirty;const {error}=await sb.from("aluno_dados").upsert({user_id:USER.id,nome:md.full_name||md.name||myName||null,dados:{reps:store.reps,fav:store.fav,hist:store.hist,minhas:store.minhas},atualizado:new Date().toISOString()});
   if(!error&&store.dirty===marca){store.dirty=0;store.del=[];try{localStorage.setItem("rpc2",JSON.stringify(store))}catch(e){}}},agora?50:1500)}
 function authErr(e){const m=String(e&&e.message||e||"");
   if(/invalid login/i.test(m))return"E-mail ou senha incorretos.";
@@ -1805,7 +1809,7 @@ function draw(){
   $("stagebar").hidden=!(st.view==="song"&&st.stage);
   $("tools").hidden=st.view!=="song";
   $("repnav").hidden=!(st.view==="song"&&st.rep);
-  if(st.view!=="song")play.shown=false;drawRol();
+  if(st.view!=="song"){play.shown=false;if(window.vozParar)vozParar(true)}drawRol();
   $("top").classList.toggle("lined",st.view!=="home");
   drawRodaBar();
   document.body.classList.toggle("gate",gateOn());
@@ -1883,6 +1887,7 @@ function searchSongs(q){
   return list.sort((a,b)=>score(a)-score(b)||a.title.localeCompare(b.title,"pt"));
 }
 function searchResults(q){
+  if(window.ytBuscaHTML){const y=ytBuscaHTML(q);if(y!=null)return y}
   const nq=norm(q).trim();
   const arts=artistsAll().filter(a=>a.key.includes(nq)||nq.split(/\s+/).every(w=>a.key.includes(w))).sort((a,b)=>b.songs.length-a.songs.length);
   const songs=searchSongs(q);
@@ -1902,11 +1907,12 @@ function drawHome(){
   const tgt=repById(st.addTarget);
   let h=tgt?`<div class="card" style="background:var(--orange-soft);border-color:var(--orange);margin:4px 0 12px"><span><b style="font-size:15px">Adicionando a “${esc(tgt.name)}”</b><br><small style="color:var(--ink)">Toque no + ao lado das músicas · ${tgt.items.length}${!isPro()?"/"+FREE_SONGS:""}</small></span><button class="primary" id="done" style="grid-row:1/3;grid-column:2;min-height:40px;padding:8px 14px">Concluir</button></div>`:"";
   if(st.tab==="inicio") h+=`<section class="hero2"><div class="htxt"><span class="kick">Para qualquer instrumento</span><h2>Bora tocar?</h2><p>As cifras dos sambas mais tocados de todos os tempos. Escolha a música e seja o mestre da roda de samba.</p></div>${heroArt()}</section>`;
-  if(["inicio","musicas","artistas"].includes(st.tab)) h+=`<div class="search big">${IC.search}<input id="q" type="search" placeholder="Buscar música ou artista" value="${esc(st.q)}" aria-label="Buscar música ou artista" autocomplete="off"></div>`;
+  if(["inicio","musicas","artistas"].includes(st.tab)) h+=`<div class="search big">${IC.search}<input id="q" type="search" placeholder="Música, artista ou link do YouTube" value="${esc(st.q)}" aria-label="Buscar música ou artista" autocomplete="off">${window.micBtnHTML?micBtnHTML():""}</div>`;
   h+=`<div id="tabbody" class="homepad"></div>`;
   $("view").innerHTML=h;
   if($("done")) $("done").onclick=()=>{const id=st.addTarget;st.addTarget=null;go("rep",{rep:id})};
   if($("q")) $("q").oninput=e=>{st.q=e.target.value;drawTab()};
+  if($("q")&&window.buscaVozBind) buscaVozBind();
   drawTab();
 }
 /* últimas adicionadas: mais novas primeiro; até duas por artista (sem cair na ordem alfabética) */
@@ -1933,7 +1939,7 @@ carregarLoja().then(()=>{if(st.view==="home"&&st.tab==="inicio"&&LOJA&&LOJA.prod
 
 function drawTab(){
   const tb=$("tabbody"); if(!tb) return;
-  if(["inicio","musicas","artistas"].includes(st.tab)&&st.q.trim()){tb.innerHTML=searchResults(st.q);if($("sendIt"))$("sendIt").onclick=()=>go("import",{});if($("pedirIt"))$("pedirIt").onclick=()=>openDrawer("pedido",{tipo:"cifra",titulo:st.q.trim()});return}
+  if(["inicio","musicas","artistas"].includes(st.tab)&&st.q.trim()){tb.innerHTML=searchResults(st.q);if($("sendIt"))$("sendIt").onclick=()=>go("import",{});if($("pedirIt"))$("pedirIt").onclick=()=>openDrawer("pedido",{tipo:"cifra",titulo:(window.YTB&&YTB.res&&ytIdFrom(st.q)===YTB.id?YTB.res.busca:st.q.trim())});return}
   if(st.tab==="inicio"){
     const arts=artistsAll().sort((a,b)=>b.songs.length-a.songs.length);
     const recent=store.hist.map(byId).filter(Boolean).slice(0,5), news=ultimasAdicionadas(5), favN=store.fav.filter(byId).length;
@@ -1966,11 +1972,11 @@ function drawTab(){
     let h=`<h2 class="ptitle">Artistas</h2>`,L="";arts.forEach((a,i)=>{let f=a.key[0].toUpperCase();if(!/[A-Z]/.test(f))f="#";if(!nq&&f!==L){L=f;h+=`<div class="sec">${f}</div>`}h+=artistRow(a,i)});
     tb.innerHTML=h;
   } else if(st.tab==="meus"){
-    let h=`<h2 class="ptitle">Meus repertórios</h2>`+(store.reps.length?"":`<div class="empty">Você ainda não tem repertório. Crie o seu, dê um nome e vá adicionando as músicas da roda${!isPro()?` (até ${FREE_SONGS} no plano grátis)`:""}.</div>`)+store.reps.map(r=>`<button class="card" data-rep="${esc(r.id)}"><b>${esc(r.name)}</b><small>${r.items.length} música${r.items.length===1?"":"s"}${!isPro()?` de ${FREE_SONGS} no plano grátis`:""}</small><span class="go">›</span>${!isPro()?`<div class="meter" style="grid-column:1"><i style="width:${Math.min(100,r.items.length/FREE_SONGS*100)}%"></i></div>`:""}</button>`).join("");
+    let h=`<h2 class="ptitle">Meus repertórios</h2>`+(store.reps.length?"":`<div class="empty">Você ainda não tem repertório. Crie o seu, dê um nome e vá adicionando as músicas da roda${!isPro()?` (até ${FREE_SONGS} no plano grátis)`:""}.</div>`)+store.reps.map(r=>`<button class="card" data-rep="${esc(r.id)}"><b>${esc(r.name)}</b><small>${r.items.length} música${r.items.length===1?"":"s"}${!isPro()&&!(r.banda&&!r.dono)?` de ${FREE_SONGS} no plano grátis`:""}${window.repBadges?repBadges(r):""}</small><span class="go">›</span>${!isPro()?`<div class="meter" style="grid-column:1"><i style="width:${Math.min(100,r.items.length/FREE_SONGS*100)}%"></i></div>`:""}</button>`).join("");
     h+=`<div style="margin-top:14px"><button class="primary" id="newRep">${ico("plus",16,"stroke:#fff;vertical-align:-3px")} Novo repertório</button></div>`;
     if(!isPro()) h+=`<p class="help">Plano grátis: ${FREE_REPS} repertório com até ${FREE_SONGS} músicas. No Premium, repertórios e músicas ilimitados.</p>`;
-    h+=`<p class="help">Os repertórios ficam neste aparelho. Para levar para outro, use <b>Compartilhar</b> dentro do repertório.</p>`;
-    tb.innerHTML=h;
+    h+=window.repsAjuda?repsAjuda():`<p class="help">Os repertórios ficam neste aparelho. Para levar para outro, use <b>Compartilhar</b> dentro do repertório.</p>`;
+    tb.innerHTML=h;if(window.repsAjudaBind)repsAjudaBind();
     $("newRep").onclick=()=>{if(repsCheios()) return openDrawer("upsell",{why:"reps"}); openDrawer("novo")};
   } else if(st.tab==="loja"){
     drawLoja(tb);
@@ -2008,23 +2014,24 @@ function colSongs(c){const ord=s=>s.cols&&c in s.cols?s.cols[c]:s.ordem;return S
 function curRep(){return repById(st.rep)||(st.rep==="ready"||st.rep==="sharedview"?st.readyRep:null)}
 function drawRep(){
   const r=curRep(); if(!r) return go("home",{});
-  const ready=!repById(st.rep);
-  $("topbar").innerHTML=`<button class="icon" id="bk" aria-label="Voltar">${IC.back}</button><span class="ttl">${st.rep==="sharedview"?"Repertório compartilhado":ready?"Repertório pronto":"Meu repertório"}</span>`;
+  const ready=!repById(st.rep),ro=!ready&&!!(window.repSoLeitura&&repSoLeitura(r));
+  $("topbar").innerHTML=`<button class="icon" id="bk" aria-label="Voltar">${IC.back}</button><span class="ttl">${st.rep==="sharedview"?"Repertório compartilhado":ready?"Repertório pronto":r.banda?"Repertório da banda":"Meu repertório"}</span>`;
   $("bk").onclick=()=>go("home",{rep:null});
-  let h=`<div class="rephead">${ready?`<h2 style="font-family:var(--f-display);margin:4px 0">${esc(r.name)}</h2>`:`<input id="rname" value="${esc(r.name)}" aria-label="Nome do repertório">`}
-   <p>${r.items.length} música${r.items.length===1?"":"s"}${!ready&&!isPro()?` · ${FREE_SONGS-r.items.length} vaga${FREE_SONGS-r.items.length===1?"":"s"} no plano grátis`:""}</p>
+  let h=`<div class="rephead">${ready||ro?`<h2 style="font-family:var(--f-display);margin:4px 0">${esc(r.name)}</h2>`:`<input id="rname" value="${esc(r.name)}" aria-label="Nome do repertório">`}
+   <p>${r.items.length} música${r.items.length===1?"":"s"}${!ready&&!ro&&!(r.banda&&!r.dono)&&!isPro()?` · ${FREE_SONGS-r.items.length} vaga${FREE_SONGS-r.items.length===1?"":"s"} no plano grátis`:""}</p>
    <div class="actions">${r.items.length?`<button class="primary" id="play">Tocar desde o início</button>`:""}
-   ${ready?`<button class="ghost" id="copy">Salvar nos meus repertórios</button>`:`<button class="ghost" id="addMore">Adicionar músicas</button><button class="ghost" id="shareRep">${ico("share",16,"vertical-align:-3px")} Compartilhar</button><button class="ghost" id="delRep" style="color:#c0392b">Excluir</button>`}</div></div>`;
+   ${ready?`<button class="ghost" id="copy">Salvar nos meus repertórios</button>`:ro?`<button class="ghost" id="delRep" style="color:#c0392b">Sair deste repertório</button>`:`<button class="ghost" id="addMore">Adicionar músicas</button><button class="ghost" id="shareRep">${ico("share",16,"vertical-align:-3px")} Compartilhar</button><button class="ghost" id="delRep" style="color:#c0392b">${r.banda&&!r.dono?"Sair deste repertório":"Excluir"}</button>`}</div>${window.repExtras?repExtras(r,ready,ro):""}</div>`;
   h+=r.items.map((it,i)=>{const s=byId(it.id);if(!s)return"";
     return`<div class="ritem"><span class="n">${i+1}</span><button class="open" data-ri="${i}" style="border:0;background:none;text-align:left;padding:0;min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.title)}</b><small style="color:var(--muted)">${esc(s.artist)}</small></button><span class="key">${esc(keyOf(s,it.delta))}</span>
-     ${ready?"":`<span class="mini"><button data-mv="${i}:-1" aria-label="Subir">${IC.up}</button><button data-mv="${i}:1" aria-label="Descer">${IC.down}</button><button data-rm="${i}" aria-label="Remover">${IC.x}</button></span>`}</div>`}).join("");
+     ${ready||ro?"":`<span class="mini"><button data-mv="${i}:-1" aria-label="Subir">${IC.up}</button><button data-mv="${i}:1" aria-label="Descer">${IC.down}</button><button data-rm="${i}" aria-label="Remover">${IC.x}</button></span>`}</div>`}).join("");
   if(!r.items.length) h+=`<div class="empty">Repertório vazio. Toque em <b>Adicionar músicas</b> e toque em <b style="color:var(--orange)">Repertório</b> ao lado de cada música.</div>`;
   $("view").innerHTML=h;
   if($("rname")) $("rname").onchange=e=>{r.name=e.target.value.trim()||r.name;r.example=false;save()};
   if($("play")) $("play").onclick=()=>openRepSong(0);
   if($("addMore")) $("addMore").onclick=()=>{st.addTarget=r.id;go("home",{tab:"inicio",rep:null})};
   if($("shareRep")) $("shareRep").onclick=()=>shareRep(r);
-  if($("delRep")) $("delRep").onclick=()=>{if(!confirm(`Excluir o repertório "${r.name}"? As músicas continuam no app.`))return;store.del=[...(store.del||[]),r.id];store.reps=store.reps.filter(x=>x.id!==r.id);save();toast("Repertório excluído");go("home",{tab:"meus",rep:null})};
+  if(window.repExtrasBind)repExtrasBind(r,ready,ro);
+  if($("delRep")) $("delRep").onclick=()=>{if(!confirm(r.banda&&!r.dono?`Sair do repertório "${r.name}"? Você deixa de receber as mudanças da banda.`:`Excluir o repertório "${r.name}"? As músicas continuam no app.`+(r.banda?" A banda também perde o acesso.":"")))return;if(window.bandaAoExcluir)bandaAoExcluir(r);store.del=[...(store.del||[]),r.id];store.reps=store.reps.filter(x=>x.id!==r.id);save();toast("Repertório excluído");go("home",{tab:"meus",rep:null})};
   if($("copy")) $("copy").onclick=()=>{
     if(st.rep==="ready"&&!isPro()) return openDrawer("upsell",{why:"ready"});
     if(repsCheios()) return openDrawer("upsell",{why:"reps"});
@@ -2096,7 +2103,7 @@ function drawSongHead(){
     ${vers(s).length>1?`<button class="chip" data-tool="versao">${esc(curVer(s).label)}${IC.caret}</button>`:""}
     <button class="chip ${T.met.on?"live":""}" data-tool="metronomo">${ICM.met}Metrônomo${!isPro()?`<span class="lock sm">PRO</span>`:""}${T.met.on?` <span class="v">${T.met.bpm}</span>`:""}</button>
     <button class="chip ${T.bt.on?"live":""}" data-tool="batucada">${ICM.drum}Batucada${!isPro()?`<span class="lock sm">PRO</span>`:""}${T.bt.on||T.bt.loading?` <span class="v">${T.bt.bpm}</span>`:""}</button>
-    </div><div class="chips" style="margin-top:8px"><button class="learn" data-tool="ouvir">${ICO_FONE}Ouvir a música</button><button class="learn alt" data-tool="editar">${ICO_LAPIS}${isAdmin?"Editar cifra":"Sugerir correção"}</button><button class="learn alt" data-tool="compartilhar">${ICO_SHARE}Compartilhar</button></div><div class="bpmtop" id="bpmTop">${bpmLine(s)}</div>`;
+    </div><div class="chips" style="margin-top:8px"><button class="learn" data-tool="ouvir">${ICO_FONE}Ouvir a música</button><button class="learn alt" data-tool="editar">${ICO_LAPIS}${curVer(s).mine?"Editar minha versão":isAdmin?"Editar cifra":"Sugerir correção"}</button>${window.chipsExtras?chipsExtras(s):""}<button class="learn alt" data-tool="compartilhar">${ICO_SHARE}Compartilhar</button></div><div class="bpmtop" id="bpmTop">${bpmLine(s)}</div>`;
   $("tbKey").textContent=cur;syncUrl(s);
   const mb=document.querySelector('#tools [data-tool="mais"]');if(mb)mb.hidden=!isAdmin;
 }
@@ -2175,7 +2182,7 @@ function renderSheet(lines,sp,width,fs){
 }
 let _cw={};
 function charW(k){if(_cw[k])return _cw[k];const m=document.createElement("span");m.className="sheet";m.style.cssText=`position:absolute;visibility:hidden;font-size:${k}px`;m.textContent="0".repeat(40);document.body.appendChild(m);const w=m.getBoundingClientRect().width/40;m.remove();return(_cw[k]=w||k*0.6)}
-function setDelta(d){st.delta=mod(d,12);const r=repById(st.rep);if(r&&r.items[st.idx]&&r.items[st.idx].id===st.id){r.items[st.idx].delta=st.delta}drawSong();save()}
+function setDelta(d){st.delta=mod(d,12);const r=repById(st.rep);if(r&&!(window.repSoLeitura&&repSoLeitura(r))&&r.items[st.idx]&&r.items[st.idx].id===st.id){r.items[st.idx].delta=st.delta}drawSong();save()}
 $("prev").onclick=()=>openRepSong(st.idx-1);
 $("next").onclick=()=>openRepSong(st.idx+1);
 
@@ -2378,6 +2385,7 @@ function handleHash(){
   if(h==="painel"){history.replaceState(null,"",location.pathname);st.wantPanel=true;return abrirPainel()}
   if(/^rep-/.test(h)) openShared(h.slice(4));
   else if(/^roda-/.test(h)) joinRoda(h.slice(5));
+  else if(/^banda-/.test(h)){history.replaceState(null,"",location.pathname);setTimeout(()=>window.joinBanda&&joinBanda(h.slice(6)),0)}
   else if(/^musica-/.test(h)){const id=decodeURIComponent(h.slice(7));history.replaceState(null,"",location.pathname);if(byId(id))go("song",{id});else toast("Essa música não está mais no app.")}
 }
 addEventListener("hashchange",handleHash);
@@ -2461,6 +2469,8 @@ function drawDrawer(){
     B.innerHTML=`<h3>Compartilhar “${esc(dr.name)}”</h3><p class="sub">Quem abrir vê a lista e pode salvar nos repertórios dela, com os tons que você escolheu.</p>
      ${qrHTML(link)}${copyBox("sl",link)}
      <a class="primary wa" style="display:block;text-align:center;text-decoration:none" href="${waLink("Meu repertório no SambaCifra: "+dr.name+"\n"+link)}" target="_blank" rel="noopener">Enviar no WhatsApp</a>`;
+  } else if(dr.kind==="banda"&&window.bandaDrawer){
+    bandaDrawer(B);
   } else if(dr.kind==="mais"){
     B.innerHTML=`<h3>Mais</h3>
      <div class="big"><button class="round" id="fm" aria-label="Diminuir">A−</button><span class="num" style="font-size:28px">${st.fs}</span><button class="round" id="fp" aria-label="Aumentar">A+</button></div>
@@ -3094,32 +3104,35 @@ function edTrocaVersao(s,e,lb,novo){const vs=vers(s);
   else{const v=vs.find(x=>x.label===lb)||vs[0];const t=linesToText(v.lines);Object.assign(e,{ver:v.label,novo:false,base:null,texto:t,orig:t,tom:v.key||s.key,otom:v.key||s.key})}}
 function drawEdit(){
   const e=st.ed,s=e&&byId(e.song);if(!s)return go("home",{});
-  $("topbar").innerHTML=`<button class="icon" id="bk" aria-label="Voltar">${IC.back}</button><span class="ttl">${isAdmin?"Editar cifra":"Sugerir correção"}</span>`;
+  const adm=isAdmin&&!e.minha;
+  $("topbar").innerHTML=`<button class="icon" id="bk" aria-label="Voltar">${IC.back}</button><span class="ttl">${e.minha?"Minha versão":adm?"Editar cifra":"Sugerir correção"}</span>`;
   $("bk").onclick=()=>go("song",{id:s.id});
   $("view").innerHTML=`<div class="homepad edwrap">
-    <h2 class="ptitle" style="margin-bottom:2px">${esc(s.title)}</h2><p class="help" style="margin-top:0">${esc(s.artist)}${isAdmin&&!e.origem?"":` · versão <b>${esc(e.ver)}</b>`}${e.origem?" · sugestão de "+esc(e.nome||"aluno"):""}</p>
-    ${isAdmin&&!e.origem?edVerPicker(s,e):""}
-    ${isAdmin?`<div class="field"><label for="edti">Nome da música</label><input id="edti" value="${esc(s.title)}" maxlength="150"></div><div class="field"><label for="edar">Artista</label><input id="edar" value="${esc(s.artist)}" maxlength="150"></div>`:""}
+    <h2 class="ptitle" style="margin-bottom:2px">${esc(s.title)}</h2><p class="help" style="margin-top:0">${esc(s.artist)}${e.minha?` · feita a partir da <b>${esc(e.ver)}</b> · só você vê`:adm&&!e.origem?"":` · versão <b>${esc(e.ver)}</b>`}${e.origem?" · sugestão de "+esc(e.nome||"aluno"):""}</p>
+    ${adm&&!e.origem?edVerPicker(s,e):""}
+    ${adm?`<div class="field"><label for="edti">Nome da música</label><input id="edti" value="${esc(s.title)}" maxlength="150"></div><div class="field"><label for="edar">Artista</label><input id="edar" value="${esc(s.artist)}" maxlength="150"></div>`:""}
     <div class="edrow"><label>Tom <input id="edtom" value="${esc(e.tom||"")}" maxlength="6"></label></div>
     <p class="help">Acordes na linha de cima e a letra logo embaixo. Use espaços para colocar o acorde sobre a sílaba certa. Linha em branco separa as partes. ${"[b]"} no fim da linha deixa a letra em destaque.</p>
     <textarea id="edtx" class="edtx" spellcheck="false" wrap="off">${esc(e.texto)}</textarea>
     <div class="sec">Como vai ficar</div><div class="sheetwrap edprev"><pre class="sheet" id="edpv"></pre></div>
-    ${isAdmin?"":`<div class="field"><label for="ednm">Seu nome (opcional)</label><input id="ednm" value="${esc(e.nome||"")}" maxlength="60"></div><div class="field"><label for="ednt">O que você mudou? (opcional)</label><input id="ednt" value="${esc(e.nota||"")}" maxlength="300" placeholder="Ex.: o acorde do refrão é G7, não G"></div>`}
-    <div class="row2" style="margin-top:12px"><button class="ghost" id="edcan">Cancelar</button><button class="primary" id="edok">${isAdmin?"Salvar e publicar":"Enviar sugestão"}</button></div>
+    ${adm||e.minha?"":`<div class="field"><label for="ednm">Seu nome (opcional)</label><input id="ednm" value="${esc(e.nome||"")}" maxlength="60"></div><div class="field"><label for="ednt">O que você mudou? (opcional)</label><input id="ednt" value="${esc(e.nota||"")}" maxlength="300" placeholder="Ex.: o acorde do refrão é G7, não G"></div>`}
+    <div class="row2" style="margin-top:12px"><button class="ghost" id="edcan">Cancelar</button><button class="primary" id="edok">${e.minha?"Salvar minha versão":adm?"Salvar e publicar":"Enviar sugestão"}</button></div>${e.minha&&minhaDe(s.id)?`<button class="linkbtn" id="edapaga" style="margin-top:10px;color:#c0392b">Apagar minha versão</button>`:""}
     <p class="status" id="edst" hidden></p></div>`;
   $("view").querySelectorAll("[data-edv]").forEach(b=>b.onclick=()=>{e.texto=$("edtx").value;e.tom=$("edtom").value.trim();edTrocaVersao(s,e,b.dataset.edv,b.dataset.novo==="1");drawEdit()});
   const pv=()=>{e.texto=$("edtx").value;e.tom=$("edtom").value.trim();const L=parseChordText(e.texto);let k=e.tom;try{parseKey(k)}catch(_){k=s.key}
     $("edpv").innerHTML=renderSheet(L,makeSpeller(/^[A-G][#b]?m?$/.test(k)?k:s.key,0),$("edpv").parentElement.clientWidth||340,14).html};
   $("edtx").oninput=pv;$("edtom").oninput=pv;pv();
   $("edcan").onclick=()=>go("song",{id:s.id});
+  if($("edapaga")) $("edapaga").onclick=()=>apagarMinha(s);
   $("edok").onclick=async()=>{const B=$("edok"),S=$("edst");e.texto=$("edtx").value;e.tom=$("edtom").value.trim();
     if(parseChordText(e.texto).length<2){S.hidden=false;S.className="status err";S.textContent="A cifra ficou vazia.";return}
-    const nti=isAdmin&&$("edti")?$("edti").value.trim():s.title,nar=isAdmin&&$("edar")?$("edar").value.trim():s.artist,mudouNome=nti!==s.title||nar!==s.artist,mudouCifra=!(e.orig!=null&&e.texto===e.orig&&e.tom===e.otom)||!!e.origem;
-    if(isAdmin&&!nti){S.hidden=false;S.className="status err";S.textContent="O nome da música não pode ficar vazio.";return}
+    const nti=adm&&$("edti")?$("edti").value.trim():s.title,nar=adm&&$("edar")?$("edar").value.trim():s.artist,mudouNome=nti!==s.title||nar!==s.artist,mudouCifra=!(e.orig!=null&&e.texto===e.orig&&e.tom===e.otom)||!!e.origem;
+    if(adm&&!nti){S.hidden=false;S.className="status err";S.textContent="O nome da música não pode ficar vazio.";return}
     if(!mudouCifra&&!mudouNome){S.hidden=false;S.className="status err";S.textContent="Você ainda não mudou nada.";return}
     {const tn=normTom(e.tom);if(e.tom&&!tn){S.hidden=false;S.className="status err";S.textContent="Tom inválido. Use a cifra do tom, por exemplo G, Bb, F#m ou Am.";return}e.tom=tn||"";if($("edtom"))$("edtom").value=e.tom}
+    if(e.minha) return salvarMinha(s,e);
     B.disabled=true;S.hidden=false;S.className="status";S.textContent="Enviando…";
-    if(isAdmin){
+    if(adm){
       if(mudouCifra){const {data,error}=await sb.rpc("admin_publicar_edicao",{p_key:ADMIN_KEY,p_song:s.id,p_ver:e.ver,p_texto:e.texto,p_tom:e.tom,p_origem:e.origem||null});
         if(error||!data){B.disabled=false;S.className="status err";S.textContent="Não foi possível publicar. Tente de novo.";return}
         EDITS[s.id+"|"+e.ver]={texto:e.texto,tom:e.tom};delete s.vers}
@@ -3212,6 +3225,9 @@ document.addEventListener("click",e=>{
     if(d.tool==="palco") return setStage(!st.stage);
     if(d.tool==="ouvir") return ouvir(byId(st.id));
     if(d.tool==="compartilhar") return compartilharMusica(byId(st.id));
+    if(d.tool==="minha") return abrirMinha(byId(st.id));
+    if(d.tool==="voz") return vozToggle();
+    if(d.tool==="editar"&&curVer(byId(st.id)).mine) return abrirMinha(byId(st.id));
     if(d.tool==="editar"){const s=byId(st.id),v=curVer(s);return go("edit",{ed:{song:s.id,ver:v.label,texto:linesToText(v.lines),orig:linesToText(v.lines),otom:songKey(s),tom:songKey(s),origem:null,nome:myName||"",nota:""}})}
     if(d.tool==="roda"&&!roda.code) return openDrawer("roda");
     openDrawer(d.tool)}
@@ -3659,5 +3675,6 @@ function tomOff(mostrar){const t=T.tom;cancelAnimationFrame(t.raf);clearInterval
 if("serviceWorker" in navigator) addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 </script>
 <script src="ads.js"></script>
+<script src="recursos.js"></script>
 </body>
 </html>
