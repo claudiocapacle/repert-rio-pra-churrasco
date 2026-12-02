@@ -405,7 +405,7 @@ const PZ_EST={
 const pzCfg=()=>{const c=(typeof CFG==="object"&&CFG&&CFG.pausa);return Object.assign({on:true,a_partir:3,cada:3,pular:15,conta_na:2,preco_cada:3},typeof c==="object"&&c?c:{},c===false?{on:false}:{})};
 const pzHoje=()=>{const d=new Date();return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()};
 function pzLe(){let o={};try{o=JSON.parse(localStorage.getItem("sc-pausa")||"{}")||{}}catch(e){}
-  if(o.d!==pzHoje())o={d:pzHoje(),abertas:[],ult:0,hoje:0,total:o.total||0,rod:o.rod||0,quando:o.quando||0};return o}
+  if(o.d!==pzHoje())o={d:pzHoje(),abertas:[],ult:0,hoje:0,total:o.total||0,rod:o.rod||0,quando:o.quando||0,vistos:o.vistos||[]};return o}
 function pzGrava(o){try{localStorage.setItem("sc-pausa",JSON.stringify(o))}catch(e){}}
 function pausaLigada(){return pzCfg().on}
 function pausaRecente(){const o=pzLe();return Date.now()-(o.quando||0)<5*60000}
@@ -415,11 +415,26 @@ function pzEstilo(){
     for(const k in PZ_EST)if(PZ_EST[k].some(x=>a.includes(x))){c[k]++;break}}
   const top=Object.entries(c).sort((a,b)=>b[1]-a[1])[0];return top[1]>=2?top[0]:null;
 }
+/* o que a pessoa tentou usar e é do Premium (toque num recurso com cadeado) diz qual vídeo mostrar */
+const PZ_WHY={bt:"bat",rol:"mao",voz:"mao",roda:"roda",reps:"reps",songs:"reps",ready:"reps",banda:"reps",met:"ferr",af:"ferr",tom:"ferr",minha:"ferr",ac:"ferr"};
+function pzIntLe(){try{return JSON.parse(localStorage.getItem("sc-pausa-int")||"{}")||{}}catch(e){return{}}}
+function pzIntGrava(o){try{localStorage.setItem("sc-pausa-int",JSON.stringify(o))}catch(e){}}
+function pzInteresse(why){const k=PZ_WHY[why];if(!k)return;const o=pzIntLe(),x=o[k]||{n:0};x.n++;x.t=Date.now();x.mostrado=0;o[k]=x;pzIntGrava(o)}
+function pzInteresses(){const o=pzIntLe(),agora=Date.now();
+  return Object.entries(o).filter(([k,x])=>x&&agora-x.t<14*864e5&&(x.mostrado||0)<2).sort((a,b)=>b[1].t-a[1].t||b[1].n-a[1].n).map(([k])=>k)}
 function pzEscolhe(o){
-  const c=pzCfg();
-  if(o.total>=3&&(o.total-3)%c.preco_cada===0)return "preco";
-  if(o.hoje===0){const e=pzEstilo();if(e)return e}
-  const k=PZ_ROD[o.rod%PZ_ROD.length];o.rod++;return k;
+  const c=pzCfg(),vistos=o.vistos||[],recente=k=>vistos.slice(-2).includes(k);
+  const pega=k=>{o.vistos=[...vistos,k].slice(-6);const it=pzIntLe();if(it[k]){it[k].mostrado=(it[k].mostrado||0)+1;pzIntGrava(it)}return k};
+  // 1) quem já viu várias pausas: o vídeo do preço, de 3 em 3
+  if(o.total>=3&&(o.total-3)%c.preco_cada===0&&!recente("preco"))return pega("preco");
+  // 2) o recurso Premium que a pessoa tentou usar nos últimos 14 dias
+  for(const k of pzInteresses())if(!recente(k))return pega(k);
+  // 3) o estilo que ela mais toca: na 1ª pausa do dia e depois a cada 2 pausas
+  const e=pzEstilo();if(e&&(o.hoje===0||o.hoje%2===0)&&!recente(e))return pega(e);
+  // 4) rodízio dos recursos, começando pelo que combina com o uso (quem monta repertório vê o de repertórios e banda)
+  const rod=PZ_ROD.slice();try{if((store.reps||[]).length){rod.splice(rod.indexOf("reps"),1);rod.unshift("reps")}}catch(_){}
+  for(let i=0;i<rod.length;i++){const k=rod[(o.rod+i)%rod.length];if(!recente(k)){o.rod=o.rod+i+1;return pega(k)}}
+  return pega(e||rod[0]);
 }
 function pzIsento(opts){
   try{
@@ -585,3 +600,6 @@ async function admPausa(){
 .pztab th:first-child,.pztab td:first-child{text-align:left}.pztab td small{color:var(--muted)}
 .pztab tr.top td{background:var(--orange-soft);font-weight:700}
 `;document.head.appendChild(s)})();
+
+/* registra o recurso do Premium que a pessoa tentou abrir (vira o vídeo da próxima pausa dela) */
+{const _od=window.openDrawer;window.openDrawer=function(kind,arg){try{if($("pausa"))return _od.apply(this,arguments);if(kind==="upsell"&&arg&&arg.why)pzInteresse(arg.why);else if(!isPro()&&typeof PRO_DR!=="undefined"&&PRO_DR[kind])pzInteresse(PRO_DR[kind])}catch(e){}return _od.apply(this,arguments)}}
