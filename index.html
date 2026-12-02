@@ -588,7 +588,7 @@ body.ckon{overflow:hidden}
 .tools .wrap>[hidden]{display:none}
 /* ===== painel do professor ===== */
 .adm{max-width:720px;margin:0 auto;padding:4px 0 110px}
-.admtabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;margin:6px 0 14px;background:var(--line);border-radius:14px}
+.admtabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px;margin:6px 0 14px;background:var(--line);border-radius:14px}
 .admtabs button{border:0;background:none;border-radius:10px;padding:10px 6px;font:700 14px/1.1 var(--f-body);color:var(--muted);cursor:pointer;white-space:nowrap}
 .admtabs button[aria-selected="true"]{background:var(--paper);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .admtabs button b{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:4px;border-radius:9px;background:var(--orange);color:#fff;font-size:11px}
@@ -711,7 +711,7 @@ details.admcard[open] summary{margin-bottom:8px}
 .canc .cpasso{color:var(--ink);font-size:12.5px}
 .canc a.ghost{display:grid;place-items:center;width:100%;margin-top:10px;text-decoration:none;min-height:42px}
 /* painel: aba Acessos */
-.admtabs{grid-template-columns:repeat(3,1fr)}
+.admtabs{grid-template-columns:repeat(4,1fr)}
 .admtabs button{font-size:13px;padding:10px 2px}
 /* painel: aba Semanas */
 .semnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 12px}
@@ -1412,7 +1412,7 @@ function applyNomes(){for(const k in EDITS){if(!k.endsWith("|__nome"))continue;l
 async function loadAdminEdits(){if((!ADMIN_KEY&&!PROF)||!sb)return;const {data,error}=await sb.rpc("admin_edicoes",{p_key:ADMIN_KEY});if(!error&&data)EDS_ALL=data;if(st.view==="review")drawReview()}
 function songReady(s){return !(s&&s.c!=null&&!s.completa)}
 /* ===== atualizar o app (o instalado no celular às vezes fica preso numa versão antiga) ===== */
-const APP_BUILD="01/12 23:30";
+const APP_BUILD="02/12 00:10";
 async function appAtualizar(auto){
   if(auto){try{const t=+sessionStorage.getItem("sc-upd")||0;if(Date.now()-t<90000)return;sessionStorage.setItem("sc-upd",String(Date.now()))}catch(e){return}}
   toast("Atualizando o app…");
@@ -3169,9 +3169,9 @@ function drawReview(){
   const need=[...new Set(ep.map(x=>byId(x.song_id)).filter(s=>s&&!songReady(s)).map(s=>s.c))];
   if(need.length){Promise.all(need.map(loadChunk)).then(()=>{if(st.view==="review")drawReview()}).catch(()=>{})}
   const tab=st.admTab||"acessos", nRev=pend.length+ep.length;
-  const tabs=`<div class="admtabs" role="tablist">${[["acessos","Acessos"],["semanas","Semanas"],["pedidos","Pedidos"+(PED_NOVOS?` <b>${PED_NOVOS}</b>`:"")],["assin","Assinantes"],["config","Ajustes"],["rev","Revisão"+(nRev?` <b>${nRev}</b>`:"")]].map(([k,l])=>`<button role="tab" data-at="${k}" aria-selected="${tab===k}">${l}</button>`).join("")}</div>`;
+  const tabs=`<div class="admtabs" role="tablist">${[["acessos","Acessos"],["semanas","Semanas"],["pedidos","Pedidos"+(PED_NOVOS?` <b>${PED_NOVOS}</b>`:"")],["assin","Assinantes"],["pausa","Pausa"],["config","Ajustes"],["rev","Revisão"+(nRev?` <b>${nRev}</b>`:"")]].map(([k,l])=>`<button role="tab" data-at="${k}" aria-selected="${tab===k}">${l}</button>`).join("")}</div>`;
   const wireTabs=()=>document.querySelectorAll("[data-at]").forEach(b=>b.onclick=()=>{st.admTab=b.dataset.at;SEM_W=null;drawReview();scrollTo(0,0)});
-  if(tab!=="rev"){$("view").innerHTML=`<div class="adm">${tabs}<div id="${({assin:"admPrem",config:"admCfg",acessos:"admAce",pedidos:"admPed",semanas:"admSem"})[tab]}"><p class="help">Carregando…</p></div></div>`;wireTabs();return tab==="assin"?admAssin():tab==="acessos"?admAcessos():tab==="semanas"?admSemanas():tab==="pedidos"?admPedidos():admConfig()}
+  if(tab!=="rev"){$("view").innerHTML=`<div class="adm">${tabs}<div id="${({assin:"admPrem",config:"admCfg",acessos:"admAce",pedidos:"admPed",semanas:"admSem",pausa:"admPz"})[tab]}"><p class="help">Carregando…</p></div></div>`;wireTabs();return tab==="pausa"?(window.admPausa?admPausa():null):tab==="assin"?admAssin():tab==="acessos"?admAcessos():tab==="semanas"?admSemanas():tab==="pedidos"?admPedidos():admConfig()}
   let eh="";
   eh+=`<div class="sec">Compositores sugeridos</div><div id="admComp"><p class="help">Carregando…</p></div>`;
   eh+=`<div class="sec">Alterações sugeridas pelos alunos (${ep.length})</div>`;

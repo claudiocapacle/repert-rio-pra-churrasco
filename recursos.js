@@ -442,7 +442,7 @@ function pzConta(id,opts){
   const n=o.abertas.length;
   return n>=c.a_partir&&n-o.ult>=c.cada;
 }
-function pzEvento(ad,tipo,song){try{if(sb)sb.rpc("registrar_anuncio",{p_device:typeof DEVICE==="string"?DEVICE:null,p_ad:("v-"+ad).slice(0,60),p_tipo:tipo,p_local:"pausa",p_song:song?String(song):null}).then(()=>{},()=>{})}catch(e){}}
+function pzEvento(ad,tipo,song){try{if(/^(localhost|127\.)/.test(location.hostname))return;if(sb)sb.rpc("registrar_anuncio",{p_device:typeof DEVICE==="string"?DEVICE:null,p_ad:("v-"+ad).slice(0,60),p_tipo:tipo,p_local:"pausa",p_song:song?String(song):null}).then(()=>{},()=>{})}catch(e){}}
 
 window.PZ=null;
 function pausaAbrir(id,seguir,soConta){
@@ -464,7 +464,7 @@ function pausaAbrir(id,seguir,soConta){
   V.onended=()=>{Z.fim=true;pzEvento(ad,"fim",id);pzLibera()};
   V.onerror=()=>{pzEvento(ad,"erro",id);Z.restante=Math.min(Z.restante,3000)};
   P.onclick=()=>{if(!Z.liberado)return;if(!Z.fim)pzEvento(ad,"pular",id);pzDepois()};
-  $("pzPrem").onclick=()=>{pzEvento(ad,"clique",id);V.pause();openDrawer("upsell",{why:"tudo"})};
+  $("pzPrem").onclick=()=>{pzEvento(ad,"clique",id);pzMarcaClique(ad);V.pause();openDrawer("upsell",{why:"tudo"})};
   Z.t=setInterval(()=>{
     const agora=performance.now(),dt=agora-Z.ult;Z.ult=agora;
     const gaveta=typeof dr!=="undefined"&&dr;
@@ -529,4 +529,59 @@ body.pzon{overflow:hidden}
 #pausa .pzbot{display:grid;gap:6px;text-align:center}
 #pausa .pzprem{border:0;border-radius:14px;background:var(--orange,#e2640f);color:#fff;font:inherit;font-weight:800;font-size:16px;min-height:52px;padding:12px 16px;cursor:pointer}
 #pausa .pzbot small{opacity:.7;font-size:13px}
+`;document.head.appendChild(s)})();
+
+/* ----- quem tocou em "Seja Premium" na pausa e depois assinou: conta para o vídeo ----- */
+function pzMarcaClique(ad){try{localStorage.setItem("sc-pausa-clique",JSON.stringify({ad,t:Date.now()}))}catch(e){}}
+function pzConfereConv(){try{
+  if(!PREMIUM)return;const c=JSON.parse(localStorage.getItem("sc-pausa-clique")||"null");
+  if(!c||c.ok||Date.now()-c.t>14*864e5)return;c.ok=1;localStorage.setItem("sc-pausa-clique",JSON.stringify(c));pzEvento(c.ad,"conv",null);
+}catch(e){}}
+setTimeout(pzConfereConv,8000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")setTimeout(pzConfereConv,4000)});
+
+/* ----- Painel do professor: aba Pausa ----- */
+const PZ_NOME={raiz:"Raiz",p90:"Pagode 90/2000",atual:"Atual",bat:"Batucada",reps:"Repertórios e banda",mao:"Mão no instrumento",ferr:"Ferramentas",roda:"Roda ao vivo",preco:"Preço",conta:"Pedido de conta"};
+let PZ_ADM=null;
+async function admPausa(){
+  const box=$("admPz");if(!box)return;
+  const dias=st.pzDias||7;
+  const {data:d,error}=await sb.rpc("admin_pausa",{p_key:ADMIN_KEY,p_dias:dias});
+  if(!$("admPz"))return;
+  if(error||!d){box.innerHTML=`<p class="help">Não foi possível carregar.</p>`;return}
+  const n=x=>+x||0,pc=(a,b)=>b?Math.round(n(a)/n(b)*100)+"%":"–",dd=x=>{const[y,m,di]=x.split("-");return`${di}/${m}`};
+  const V=(d.videos||[]).map(v=>({...v,k:String(v.ad).replace(/^v-/,"")}));
+  const vids=V.filter(v=>v.k!=="conta");
+  const tot=k=>vids.reduce((a,v)=>a+n(v[k]),0);
+  const conta=V.find(v=>v.k==="conta");
+  const ctr=v=>n(v.imp)?n(v.clique)/n(v.imp):0;
+  const melhor=vids.filter(v=>n(v.imp)>=20).sort((a,b)=>ctr(b)-ctr(a))[0];
+  const S=(d.serie||[]).filter(x=>x.dia>=d.inicio),mx=Math.max(1,...S.map(x=>n(x.imp)));
+  box.innerHTML=`
+   <div class="pzper">${[[1,"Hoje"],[7,"7 dias"],[30,"30 dias"]].map(([k,l])=>`<button data-pzd="${k}" aria-pressed="${dias===k}">${l}</button>`).join("")}</div>
+   <div class="admstats ace4"><div><b>${tot("imp")}</b><span>Pausas mostradas</span></div><div><b>${tot("clique")}</b><span>Cliques em Premium</span></div><div><b>${pc(tot("clique"),tot("imp"))}</b><span>Taxa de clique</span></div><div><b>${tot("conv")}</b><span>Assinaram depois</span></div></div>
+   <section class="admcard"><h3>Por vídeo <small>${dias===1?"hoje":"últimos "+dias+" dias"}</small></h3>
+    ${vids.length?`<div class="pztab"><table><thead><tr><th>Vídeo</th><th>Vezes</th><th>Até o fim</th><th>Cliques</th><th>Assin.</th></tr></thead><tbody>
+    ${vids.sort((a,b)=>ctr(b)-ctr(a)||n(b.imp)-n(a.imp)).map(v=>`<tr${melhor&&v===melhor?' class="top"':""}><td>${esc(PZ_NOME[v.k]||v.k)}${melhor&&v===melhor?" ★":""}</td><td>${n(v.imp)}</td><td>${pc(v.fim,v.imp)}</td><td>${n(v.clique)} <small>${pc(v.clique,v.imp)}</small></td><td>${n(v.conv)}</td></tr>`).join("")}
+    </tbody></table></div>`:`<p class="admhelp">Ainda nenhuma pausa nesse período.</p>`}
+    <p class="admhelp" style="margin:10px 0 0">Ordem: quem mais leva a tocar em Seja Premium. ★ = melhor taxa de clique entre os vídeos com 20 exibições ou mais. “Assin.” conta quem tocou em Seja Premium na pausa e virou Premium em até 14 dias, no mesmo aparelho.${conta?` Pedido de conta apareceu ${n(conta.conta)} vezes.`:""}</p></section>
+   <section class="admcard"><h3>Pausas por dia <small>desde ${dd(d.inicio)}</small></h3>
+    <div class="acebars" role="img" aria-label="Pausas por dia">${S.map(x=>`<button class="acebar" style="--h:${(n(x.imp)/mx*100).toFixed(1)}%" data-tip="${dd(x.dia)}: ${n(x.imp)} pausas · ${n(x.clique)} cliques · ${n(x.novos)} ${n(x.novos)===1?"assinatura nova":"assinaturas novas"}"><i></i></button>`).join("")}</div>
+    <div class="aceaxis"><span>${S.length?dd(S[0].dia):""}</span><span>hoje</span></div><p class="acetip" id="pzTip">Toque numa barra para ver o dia.</p>
+    <div class="pztab"><table><thead><tr><th>Dia</th><th>Pausas</th><th>Cliques</th><th>Assinaturas novas</th></tr></thead><tbody>
+    ${S.slice().reverse().slice(0,14).map(x=>`<tr><td>${dd(x.dia)}</td><td>${n(x.imp)}</td><td>${n(x.clique)}</td><td>${n(x.novos)}</td></tr>`).join("")}</tbody></table></div></section>
+   <section class="admcard"><h3>Antes e depois da pausa</h3>
+    <p class="admhelp" style="margin:0">Assinaturas novas (Hotmart e Play): <b>${n(d.novos_antes)}</b> nos 14 dias antes de ${dd(d.inicio)} · <b>${n(d.novos_depois)}</b> em ${n(d.dias_depois)} ${n(d.dias_depois)===1?"dia":"dias"} com a pausa.</p></section>
+   <p class="admhelp" style="text-align:center">Cada pausa conta quando aparece na tela. Seus acessos como professor não entram. Ao regravar um vídeo, ele ganha um nome novo aqui para não misturar os números.</p>`;
+  box.querySelectorAll("[data-pzd]").forEach(b=>b.onclick=()=>{st.pzDias=+b.dataset.pzd;admPausa()});
+  box.querySelectorAll(".acebar").forEach(b=>{const show=()=>{const t=$("pzTip");if(t)t.textContent=b.dataset.tip;box.querySelectorAll(".acebar").forEach(x=>x.classList.toggle("on",x===b))};b.onclick=show;b.onmouseenter=show});
+}
+(function(){const s=document.createElement("style");s.textContent=`
+.pzper{display:flex;gap:6px;margin:0 0 12px}.pzper button{flex:1;border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:8px;font:inherit;font-weight:700;font-size:13px;cursor:pointer}
+.pzper button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.pztab{overflow-x:auto;margin-top:6px}.pztab table{width:100%;border-collapse:collapse;font-size:12.5px}
+.pztab th{text-align:right;font-weight:700;color:var(--muted);padding:6px 3px;border-bottom:1px solid var(--line);white-space:nowrap}
+.pztab td{text-align:right;padding:8px 3px;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
+.pztab th:first-child,.pztab td:first-child{text-align:left}.pztab td small{color:var(--muted)}
+.pztab tr.top td{background:var(--orange-soft);font-weight:700}
 `;document.head.appendChild(s)})();
