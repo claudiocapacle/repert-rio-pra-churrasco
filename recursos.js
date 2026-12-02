@@ -134,7 +134,12 @@ function vozBarra(){
 
 /* ============ Busca por voz ============ */
 function micBtnHTML(){return rcVozR()?`<button class="micq" id="micQ" type="button" aria-label="Buscar falando">${RC_MIC}</button>`:""}
+function phRoda(inp){
+  clearInterval(window._phT);const L=["Buscar música ou artista","Buscar um trecho da letra","Colar link do YouTube"];let i=0;inp.placeholder=L[0];
+  window._phT=setInterval(()=>{if(!document.body.contains(inp)){clearInterval(window._phT);return}const m=$("micQ");if(m&&m.classList.contains("on"))return;i=(i+1)%L.length;inp.placeholder=L[i]},2600);
+}
 function buscaVozBind(){
+  if($("q"))phRoda($("q"));
   const b=$("micQ"),inp=$("q");if(!b||!inp)return;
   b.onclick=()=>{
     const R=rcVozR();if(!R)return;
@@ -145,7 +150,7 @@ function buscaVozBind(){
     r.onresult=ev=>{let t="";for(let i=0;i<ev.results.length;i++)t+=ev.results[i][0].transcript;t=t.trim();inp.value=t;st.q=t;
       if(ev.results[ev.results.length-1].isFinal)drawTab()};
     r.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed")toast("Libere o microfone para buscar falando.");else if(e.error==="no-speech")toast("Não ouvimos nada. Toque no microfone e fale.");else if(e.error==="network")toast("A busca por voz precisa de internet.")};
-    r.onend=()=>{b.classList.remove("on");inp.placeholder=ph;if(st.q.trim())drawTab()};
+    r.onend=()=>{b.classList.remove("on");inp.placeholder="Buscar música ou artista";if(st.q.trim())drawTab()};
     try{r.start()}catch(_){b.classList.remove("on");inp.placeholder=ph}
   };
 }
@@ -340,3 +345,48 @@ async function baixarOffline(r){
 async function offlineConfere(r){
   try{const {dados}=offlineArquivos(r);for(const u of dados){if(!(await caches.match(u))){r.offline=0;save();const b=$("offBtn");if(b&&st.view==="rep"){b.classList.remove("ok");b.textContent="Baixar de novo para usar sem internet"}return}}}catch(_){}
 }
+
+/* ============ Busca pelo trecho da letra ============ */
+window.LTR={estado:null,dados:null};
+function letraCarregar(){
+  if(LTR.estado)return;LTR.estado="carregando";
+  fetch("data/"+LETRAS).then(r=>{if(!r.ok)throw 0;return r.json()}).then(o=>{
+    const d=[];for(const k in o){const s=byId("s"+k);if(!s)continue;const linhas=o[k].split("\n");
+      const ln=linhas.map(l=>" "+norm(l).replace(/[^a-z0-9\s]/g," ").replace(/\s+/g," ").trim()+" ");
+      d.push({s,linhas,ln,tudo:ln.join("").replace(/\s+/g," ")})}
+    LTR.dados=d;LTR.estado="ok";
+  }).catch(e=>{console.warn("letras",e);LTR.estado="erro"}).finally(()=>{if(st.view==="home"&&st.q.trim())drawTab()});
+}
+function letraAcha(q,fora){
+  const nq=" "+norm(q).replace(/[^a-z0-9\s]/g," ").replace(/\s+/g," ").trim();
+  const ws=nq.trim().split(" ").filter(Boolean),res=[],usados=new Set();
+  const linhaDe=(x,p)=>{let acc=0;for(let i=0;i<x.ln.length;i++){acc+=x.ln[i].length-1;if(acc>p)return i}return 0};
+  /* 1) o trecho exato, mesmo passando de uma linha para a outra */
+  for(const x of LTR.dados){if(fora.has(x.s.id))continue;const p=x.tudo.indexOf(nq);if(p>=0){const tw=rcPalavras(x.s.title);res.push({s:x.s,sc:tw.length&&tw.filter(w=>nq.includes(" "+w)).length>=Math.ceil(tw.length*.6)?4:3,linha:x.linhas[linhaDe(x,p)]});usados.add(x)}}
+  /* 2) se não achou: todas as palavras na mesma linha, em qualquer ordem */
+  if(!res.length)for(const x of LTR.dados){if(fora.has(x.s.id)||usados.has(x))continue;
+    const i=x.ln.findIndex(l=>ws.every(w=>l.includes(" "+w+" ")));if(i>=0){res.push({s:x.s,sc:2,linha:x.linhas[i]});usados.add(x)}}
+  /* 3) ainda nada: as palavras principais espalhadas na música */
+  const fortes=ws.filter(w=>w.length>3);
+  if(!res.length&&fortes.length>=3)for(const x of LTR.dados){if(fora.has(x.s.id)||usados.has(x))continue;
+    if(fortes.every(w=>x.tudo.includes(" "+w+" "))){const i=x.ln.findIndex(l=>l.includes(" "+fortes[0]+" "));res.push({s:x.s,sc:1,linha:x.linhas[Math.max(0,i)]})}}
+  return res.sort((a,b)=>b.sc-a.sc||a.s.title.localeCompare(b.s.title,"pt"));
+}
+function letraTrecho(linha,ws){
+  const n=[...linha].map(c=>{const x=norm(c);return /^[a-z0-9]$/.test(x[0]||"")?x[0]:" "}).join("");
+  const re=new RegExp("(^|[^a-z0-9])"+ws.map(w=>w.replace(/[^a-z0-9]/g,"")).join("[^a-z0-9]+"));
+  const m=re.exec(n);if(!m)return linha;
+  let i=m.index+m[1].length;if(i<28)return linha;
+  let k=i,pal=0;while(k>0&&pal<2){k--;if(n[k]===" "&&n[k-1]!==" ")pal++}
+  return "…"+linha.slice(k).trim();
+}
+function letraHTML(q,jaListadas){
+  if(typeof LETRAS==="undefined"||!/\S/.test(q))return "";
+  const nq=norm(q).trim(),ws=nq.split(/\s+/).filter(Boolean);
+  if(ws.length<2||nq.length<7)return "";
+  if(LTR.estado!=="ok"){letraCarregar();return LTR.estado==="erro"?"":`<div class="sec">Na letra</div><div class="empty" style="padding:14px">Procurando esse trecho nas letras…</div>`}
+  const fora=new Set(jaListadas.map(s=>s.id)),r=letraAcha(q,fora);
+  if(!r.length)return "";
+  return `<div class="sec">Na letra${r.length>1?` · ${r.length>40?"40+":r.length} músicas`:""}</div><div class="rows" style="padding-bottom:0">${r.slice(0,40).map(x=>songRow(x.s).replace("</small>",`</small><small class="letq">“${esc(letraTrecho(x.linha,ws))}”</small>`)).join("")}</div>`;
+}
+(function(){const s=document.createElement("style");s.textContent=`.letq{display:block;font-style:italic;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:2px}`;document.head.appendChild(s)})();
