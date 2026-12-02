@@ -144,6 +144,8 @@ document.addEventListener("keydown",e=>{
 /* ===== pop-up ===== */
 function abrePop(local){
   if(!ligado()||document.querySelector(".adpop")) return false;
+  /* com a pausa do SambaCifra ligada, o pop-up só aparece na abertura do app (a pausa cuida do resto) */
+  try{if(document.getElementById("pausa")||(local!=="abertura"&&window.pausaLigada&&pausaLigada())||(window.pausaRecente&&pausaRecente())) return false}catch(e){}
   /* no Android, o aviso da Play Store (uma vez por aparelho) tem prioridade */
   try{if(typeof playOferta==="function"&&playOferta()&&!localStorage.getItem("sc-play-aviso")) return false}catch(e){}
   const dr=document.getElementById("drawer");if(dr&&!dr.hidden) return false;

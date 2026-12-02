@@ -390,3 +390,143 @@ function letraHTML(q,jaListadas){
   return `<div class="sec">Na letra${r.length>1?` · ${r.length>40?"40+":r.length} músicas`:""}</div><div class="rows" style="padding-bottom:0">${r.slice(0,40).map(x=>songRow(x.s).replace("</small>",`</small><small class="letq">“${esc(letraTrecho(x.linha,ws))}”</small>`)).join("")}</div>`;
 }
 (function(){const s=document.createElement("style");s.textContent=`.letq{display:block;font-style:italic;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:2px}`;document.head.appendChild(s)})();
+
+/* ============ Pausa do SambaCifra (plano grátis) ============
+   A 1ª e a 2ª cifra do dia são livres. Da 3ª em diante, a cada 3 cifras novas, entra um vídeo curto do Premium.
+   "Pular" libera aos 15 s (regra do Google Play para tela cheia). A partir da 2ª pausa do dia, quem não tem
+   conta precisa entrar para continuar grátis. Nada disso aparece no Premium, no palco, na roda, no repertório
+   da banda de outra pessoa nem no meio da sequência de um repertório. Desliga pela chave app_cfg "pausa" = false. */
+const PZ_VID={raiz:"p01_raiz",p90:"p02_pagode90",atual:"p03_atual",bat:"p04_batucada",reps:"p05_repertorios_banda",mao:"p06_mao_no_instrumento",ferr:"p07_ferramentas",roda:"p08_roda",preco:"p09_preco"};
+const PZ_ROD=["bat","reps","mao","ferr","roda"];
+const PZ_EST={
+  raiz:["fundo de quintal","jorge aragao","zeca pagodinho","arlindo cruz","almir guineto","beth carvalho","cartola","paulinho da viola","martinho da vila","jovelina","dona ivone lara","nelson cavaquinho","candeia","noel rosa","samba de raiz","sombrinha","bezerra da silva","diogo nogueira","joao nogueira","clara nunes","alcione","leci brandao","arlindinho","luiz carlos da vila","monarco","wilson das neves","benito de paula","agepe","reinaldo"],
+  p90:["exaltasamba","revelacao","so pra contrariar","raca negra","turma do pagode","katinguele","negritude junior","art popular","molejo","pixote","os morenos","soweto","kiloucura","sensacao","belo","sorriso maroto","grupo raca","karametade","malicia","fundo de quintal e","jeito moleque","bom gosto","pique novo","doce encontro","samprazer","envolvencia","di proposito","rodriguinho","netinho de paula"],
+  atual:["menos e mais","thiaguinho","ferrugem","pericles","marvvila","dilsinho","mumuzinho","suel","vitinho","tiee","matheusinho","lucas morato","xande de pilares","diggo","grupo vou pro sereno","vou pro sereno","sorriso e","glauber","gabriel do borel","tiago bendo","ludmilla"]};
+const pzCfg=()=>{const c=(typeof CFG==="object"&&CFG&&CFG.pausa);return Object.assign({on:true,a_partir:3,cada:3,pular:15,conta_na:2,preco_cada:3},typeof c==="object"&&c?c:{},c===false?{on:false}:{})};
+const pzHoje=()=>{const d=new Date();return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()};
+function pzLe(){let o={};try{o=JSON.parse(localStorage.getItem("sc-pausa")||"{}")||{}}catch(e){}
+  if(o.d!==pzHoje())o={d:pzHoje(),abertas:[],ult:0,hoje:0,total:o.total||0,rod:o.rod||0,quando:o.quando||0};return o}
+function pzGrava(o){try{localStorage.setItem("sc-pausa",JSON.stringify(o))}catch(e){}}
+function pausaLigada(){return pzCfg().on}
+function pausaRecente(){const o=pzLe();return Date.now()-(o.quando||0)<5*60000}
+function pzEstilo(){
+  const ids=[...(store.hist||[]),...pzLe().abertas],c={raiz:0,p90:0,atual:0};
+  for(const id of ids){const s=byId(id);if(!s)continue;const a=norm(s.artist||"");
+    for(const k in PZ_EST)if(PZ_EST[k].some(x=>a.includes(x))){c[k]++;break}}
+  const top=Object.entries(c).sort((a,b)=>b[1]-a[1])[0];return top[1]>=2?top[0]:null;
+}
+function pzEscolhe(o){
+  const c=pzCfg();
+  if(o.total>=3&&(o.total-3)%c.preco_cada===0)return "preco";
+  if(o.hoje===0){const e=pzEstilo();if(e)return e}
+  const k=PZ_ROD[o.rod%PZ_ROD.length];o.rod++;return k;
+}
+function pzIsento(opts){
+  try{
+    if(isPro()||(typeof isAdmin!=="undefined"&&isAdmin))return true;
+    if(st.stage||roda.following||roda.host)return true;
+    if(typeof gateOn==="function"&&gateOn())return true;
+    if(!navigator.onLine)return true;
+    const s=byId(opts.id);if(!s||s.pending)return true;
+    if(opts.rep&&st.view==="song"&&opts.rep===st.rep)return true;            // seguindo a sequência do repertório
+    const r=opts.rep&&repById(opts.rep);if(r&&r.banda&&!r.dono)return true;   // repertório da banda de outra pessoa
+  }catch(e){return true}
+  return false;
+}
+/* conta a música aberta hoje e diz se esta abertura pede a pausa */
+function pzConta(id,opts){
+  const o=pzLe(),c=pzCfg();
+  if(!o.abertas.includes(id)){o.abertas.push(id);if(o.abertas.length>80)o.abertas=o.abertas.slice(-80)}
+  pzGrava(o);
+  if(!c.on||pzIsento(Object.assign({id},opts||{})))return false;
+  const n=o.abertas.length;
+  return n>=c.a_partir&&n-o.ult>=c.cada;
+}
+function pzEvento(ad,tipo,song){try{if(sb)sb.rpc("registrar_anuncio",{p_device:typeof DEVICE==="string"?DEVICE:null,p_ad:("v-"+ad).slice(0,60),p_tipo:tipo,p_local:"pausa",p_song:song?String(song):null}).then(()=>{},()=>{})}catch(e){}}
+
+window.PZ=null;
+function pausaAbrir(id,seguir,soConta){
+  const o=pzLe(),c=pzCfg(),ad=soConta?"conta":pzEscolhe(o);
+  if(!soConta){o.ult=o.abertas.length;o.hoje++;o.total++;o.quando=Date.now();pzGrava(o)}
+  const pedeConta=soConta||(!USER&&o.hoje>=c.conta_na);
+  const el=document.createElement("div");el.id="pausa";el.setAttribute("role","dialog");el.setAttribute("aria-modal","true");el.setAttribute("aria-label","Pausa do SambaCifra");
+  el.innerHTML=`<div class="pzbar"><span class="pzlbl">Pausa do SambaCifra</span><button type="button" class="pzsom" id="pzSom" aria-label="Som">${PZ_SOM_ON}</button><button type="button" class="pzpular" id="pzPular" disabled>Sua cifra abre em <b>${c.pular}</b></button></div>
+    <div class="pzvid"><video id="pzV" playsinline preload="auto" ${soConta?"":`src="/video/pausa/${PZ_VID[ad]}.mp4"`}></video><div class="pzfim" id="pzFim" hidden></div></div>
+    <div class="pzbot"><button type="button" class="pzprem" id="pzPrem">Seja Premium e toque sem pausas</button><small>No anual, menos de R$ 5 por mês</small></div>`;
+  document.body.appendChild(el);document.body.classList.add("pzon");
+  const V=$("pzV"),P=$("pzPular"),S=$("pzSom");
+  const Z=window.PZ={id,ad,seguir,pedeConta,restante:c.pular*1000,ult:performance.now(),liberado:false,t:null,fim:false};
+  if(soConta){pzDepois();return}
+  pzEvento(ad,"imp",id);
+  const tenta=()=>{V.muted=false;const p=V.play();if(p&&p.catch)p.catch(()=>{V.muted=true;S.innerHTML=PZ_SOM_OFF;V.play().catch(()=>{})})};
+  tenta();
+  S.onclick=()=>{V.muted=!V.muted;S.innerHTML=V.muted?PZ_SOM_OFF:PZ_SOM_ON;if(V.paused)V.play().catch(()=>{})};
+  V.onended=()=>{Z.fim=true;pzEvento(ad,"fim",id);pzLibera()};
+  V.onerror=()=>{pzEvento(ad,"erro",id);Z.restante=Math.min(Z.restante,3000)};
+  P.onclick=()=>{if(!Z.liberado)return;if(!Z.fim)pzEvento(ad,"pular",id);pzDepois()};
+  $("pzPrem").onclick=()=>{pzEvento(ad,"clique",id);V.pause();openDrawer("upsell",{why:"tudo"})};
+  Z.t=setInterval(()=>{
+    const agora=performance.now(),dt=agora-Z.ult;Z.ult=agora;
+    const gaveta=typeof dr!=="undefined"&&dr;
+    if(gaveta){if(!V.paused)V.pause();return}
+    if(isPro()){pzFecha();Z.seguir();return}                                   // assinou: segue sem pausa
+    if(V.paused&&!Z.fim&&!Z.liberado&&V.readyState>1)V.play().catch(()=>{});
+    if(!Z.liberado){Z.restante-=dt;const r=Math.ceil(Z.restante/1000);if(r<=0)pzLibera();else P.innerHTML=`Sua cifra abre em <b>${r}</b>`}
+  },250);
+}
+const PZ_SOM_ON='<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
+const PZ_SOM_OFF='<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
+function pzLibera(){const Z=PZ;if(!Z||Z.liberado)return;Z.liberado=true;const P=$("pzPular");if(P){P.disabled=false;P.innerHTML=Z.pedeConta?"Continuar ›":"Pular ›";P.classList.add("on")}}
+function pzDepois(){
+  const Z=PZ;if(!Z)return;
+  if(Z.pedeConta&&!USER){
+    const V=$("pzV");if(V)V.pause();pzEvento(Z.ad,"conta",Z.id);clearInterval(Z.t);
+    {const o=pzLe();o.conta=1;pzGrava(o)}
+    const f=$("pzFim");f.hidden=false;
+    f.innerHTML=`<b>Entre na sua conta para continuar grátis</b><small>É de graça e leva poucos segundos. Seus repertórios e favoritas ficam salvos em qualquer aparelho.</small><button type="button" class="pzprem" id="pzEntrar">Entrar e abrir a cifra</button>`;
+    $("pzPular").hidden=true;
+    $("pzEntrar").onclick=()=>{
+      try{sessionStorage.setItem("sc-pausa-abrir",Z.id);const s=byId(Z.id);if(s)history.replaceState(null,"",songPath(s))}catch(e){}
+      pzFecha();openDrawer("conta");setTimeout(()=>toast("Entre para continuar abrindo cifras de graça"),300);
+    };
+    return;
+  }
+  pzFecha();Z.seguir();
+}
+function pzFecha(){const Z=PZ;if(Z)clearInterval(Z.t);window.PZ=null;const el=$("pausa");if(el){const v=el.querySelector("video");if(v){v.pause();v.removeAttribute("src");v.load()}el.remove()}document.body.classList.remove("pzon")}
+/* depois de entrar na conta, abre a cifra que estava esperando */
+setTimeout(()=>{try{sb&&sb.auth.onAuthStateChange((ev,ses)=>{if(!ses)return;let id=null;try{id=sessionStorage.getItem("sc-pausa-abrir");sessionStorage.removeItem("sc-pausa-abrir")}catch(e){}
+  if(id&&byId(id))setTimeout(()=>{closeDrawer();_pzGo("song",{id,delta:0,rep:null})},400)})}catch(e){}},1500);
+
+/* toda abertura de música passa por aqui */
+const _pzGo=go;
+window.go=function(view,opts){
+  opts=opts||{};
+  if(PZ&&$("pausa"))return;                                                   // com a pausa aberta, nada navega por trás
+  if(view==="song"&&opts.id&&!PZ&&!USER&&pzLe().conta&&pzCfg().on&&!pzIsento(opts)){const id=opts.id;pzConta(id,opts);pausaAbrir(id,()=>_pzGo(view,opts),true);return}
+  if(view==="song"&&opts.id&&!PZ&&pzConta(opts.id,opts)){
+    const id=opts.id;pausaAbrir(id,()=>_pzGo(view,opts));return;
+  }
+  return _pzGo(view,opts);
+};
+/* quem chega direto numa cifra (Google, link) também conta */
+setTimeout(()=>{try{if(st.view==="song"&&st.id){const o=pzLe();if(!o.abertas.includes(st.id)){o.abertas.push(st.id);pzGrava(o)}}}catch(e){}},800);
+(function(){const s=document.createElement("style");s.textContent=`
+body.pzon{overflow:hidden}
+#pausa{position:fixed;inset:0;z-index:38;background:#14161c;color:#fff;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 10px) 14px calc(env(safe-area-inset-bottom,0px) + 14px);gap:10px;animation:pzin .2s ease-out}
+@keyframes pzin{from{opacity:0}to{opacity:1}}
+#pausa .pzbar{display:flex;align-items:center;gap:8px;min-height:44px}
+#pausa .pzlbl{flex:1;font-size:13px;font-weight:700;letter-spacing:.02em;opacity:.7}
+#pausa .pzsom{width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.12);display:grid;place-items:center;cursor:pointer}
+#pausa .pzsom svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#pausa .pzpular{border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;border-radius:999px;padding:10px 16px;font:inherit;font-size:14px;min-height:40px}
+#pausa .pzpular b{font-variant-numeric:tabular-nums}
+#pausa .pzpular.on{background:#fff;color:#14161c;font-weight:800;cursor:pointer;border-color:#fff}
+#pausa .pzvid{flex:1;min-height:0;position:relative;display:grid;place-items:center}
+#pausa video{max-width:100%;max-height:100%;aspect-ratio:9/16;border-radius:18px;background:#000;object-fit:contain}
+#pausa .pzfim{position:absolute;inset:0;display:grid;align-content:center;gap:12px;text-align:center;padding:24px;background:rgba(20,22,28,.92);border-radius:18px}
+#pausa .pzfim b{font-size:20px;line-height:1.25}#pausa .pzfim small{opacity:.8;line-height:1.4}
+#pausa .pzbot{display:grid;gap:6px;text-align:center}
+#pausa .pzprem{border:0;border-radius:14px;background:var(--orange,#e2640f);color:#fff;font:inherit;font-weight:800;font-size:16px;min-height:52px;padding:12px 16px;cursor:pointer}
+#pausa .pzbot small{opacity:.7;font-size:13px}
+`;document.head.appendChild(s)})();

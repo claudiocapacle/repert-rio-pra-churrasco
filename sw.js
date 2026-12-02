@@ -1,7 +1,7 @@
 // Offline: guarda o app e as bibliotecas; a página principal busca primeiro na rede para pegar atualizações.
 // Três caches: o núcleo do app (muda a cada publicação), as cifras (arquivos com hash, nunca mudam)
 // e a mídia (batucada, imagens, fontes). Uma publicação nova só troca o núcleo: o offline do aluno continua.
-const CACHE = "sambacifra-v123";
+const CACHE = "sambacifra-v124";
 const DADOS = "sambacifra-dados", MIDIA = "sambacifra-midia";
 const CORE = ["./", "index.html", "manifest.webmanifest", "vendor/supabase.js", "vendor/591.supabase.js", "vendor/qrcode.min.js", "icon-192.png", "icon-512.png", "favicon.png", "apple-touch-icon.png", "icon.svg", "ads.js", "ads.css", "recursos.js"];
 const qual = url => url.pathname.startsWith("/data/") ? DADOS : (url.pathname.startsWith("/batucada/") || url.pathname.startsWith("/img/") || /fonts\.(gstatic|googleapis)\.com$/.test(url.hostname)) ? MIDIA : CACHE;
@@ -22,6 +22,7 @@ self.addEventListener("fetch", e => {
   const req = e.request; if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.hostname.endsWith("supabase.co")) return; // dados ao vivo não entram no cache
+  if (url.pathname.startsWith("/video/")) return; // vídeos: o navegador busca por partes, fora do cache do app
   if (req.mode === "navigate") {
     const raiz = url.pathname === "/" || url.pathname === "/index.html";
     e.respondWith(fetch(req).then(r => { if (raiz && r.ok) { const cp = r.clone(); caches.open(CACHE).then(c => c.put("index.html", cp)); } return r; })
