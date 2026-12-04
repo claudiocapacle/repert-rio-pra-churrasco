@@ -1,0 +1,19 @@
+{
+  "appId": "com.sambacifra.app",
+  "appName": "SambaCifra",
+  "webDir": "www",
+  "backgroundColor": "#f5efe3",
+  "server": {
+    "url": "https://www.sambacifra.com.br",
+    "allowNavigation": [
+      "sambacifra.com.br",
+      "www.sambacifra.com.br",
+      "*.supabase.co",
+      "minhaevolucao.claudiocapacle.com"
+    ]
+  },
+  "ios": {
+    "contentInset": "never",
+    "appendUserAgent": "SambaCifraApp-iOS"
+  }
+}
