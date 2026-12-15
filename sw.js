@@ -1,9 +1,9 @@
 // Offline: guarda o app e as bibliotecas; a página principal busca primeiro na rede para pegar atualizações.
 // Três caches: o núcleo do app (muda a cada publicação), as cifras (arquivos com hash, nunca mudam)
 // e a mídia (batucada, imagens, fontes). Uma publicação nova só troca o núcleo: o offline do aluno continua.
-const CACHE = "sambacifra-v128";
+const CACHE = "sambacifra-v129";
 const DADOS = "sambacifra-dados", MIDIA = "sambacifra-midia";
-const CORE = ["./", "index.html", "manifest.webmanifest", "vendor/supabase.js", "vendor/591.supabase.js", "vendor/qrcode.min.js", "icon-192.png", "icon-512.png", "favicon.png", "apple-touch-icon.png", "icon.svg", "ads.js", "ads.css", "recursos.js"];
+const CORE = ["./", "index.html", "manifest.webmanifest", "vendor/supabase.js", "vendor/591.supabase.js", "vendor/qrcode.min.js", "icon-192.png", "icon-512.png", "favicon.png", "apple-touch-icon.png", "icon.svg", "ads.js", "ads.css", "recursos.js", "legado.js"];
 const qual = url => url.pathname.startsWith("/data/") ? DADOS : (url.pathname.startsWith("/batucada/") || url.pathname.startsWith("/img/") || /fonts\.(gstatic|googleapis)\.com$/.test(url.hostname)) ? MIDIA : CACHE;
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil((async () => {
