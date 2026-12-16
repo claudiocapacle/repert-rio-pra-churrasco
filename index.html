@@ -1598,8 +1598,13 @@ function acordeAlvo(name){
   if(sus){req.add(5);third=null}
   if(third!=null)req.add(third);if(seventh!=null)req.add(seventh);
   if(fifth!==7){req.add(fifth);opt.delete(7)}
-  if(bass!=null&&bass!==r.pc)req.add(mod(bass-r.pc,12)); /* no cavaco o baixo não precisa ser a nota mais grave, mas é nota do acorde */
-  return{root:r.pc,bass,req,opt};
+  let raiz=false;
+  if(bass!=null&&bass!==r.pc){const bi=mod(bass-r.pc,12);
+    /* baixo fora do acorde (A/B, D/E, F/G): a nota do baixo tem que estar no desenho, junto com a tônica.
+       baixo que vira 7ª (Em/D = Em7, C/Bb = C7): vale o desenho da tétrade, como no dicionário */
+    if(!req.has(bi)&&!opt.has(bi)&&bi!==10&&bi!==11)raiz=true;
+    req.add(bi)} /* no cavaco o baixo não precisa ser a nota mais grave, mas é nota do acorde */
+  return{root:r.pc,bass,req,opt,raiz};
 }
 const NAO_ACORDE=/^(Fim|Eu|Assim)$/; /* palavras da letra que parecem acorde */
 const AFINA={cavaco:[2,7,11,2],violao:[4,9,2,7,11,4]};
@@ -1616,7 +1621,7 @@ function desenhoOk(name,fr,inst){
     const sobra=a.req.size-vagas;if(falta.length>Math.max(0,sobra))return false;
     if(falta.some(x=>![2,5,9].includes(x)))return false;
   }
-  if(a.req.size<=1&&!rel.has(0))return false;                      /* tríade precisa da tônica (tétrades podem vir sem, como no dicionário) */
+  if((a.req.size<=1||a.raiz)&&!rel.has(0))return false;                      /* tríade precisa da tônica (tétrades podem vir sem, como no dicionário) */
   return true;
 }
 const _shapeCache2=new Map();
