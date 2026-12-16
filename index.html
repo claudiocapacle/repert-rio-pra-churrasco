@@ -981,7 +981,15 @@ function makeSpeller(orig,delta){ // devolve f(nota) -> nota escrita no tom de d
     return r;};
 }
 const CHORD=/^\(?[A-G](#|b)?[0-9mMaujdisº°ø+\-#b()\/A-G]*\)?\**$/, TABRE=/^\(?\d{2,3}(\/\d{2,3})*\)?$/;
+function acordeDuplo(tok){return /\)\s*\((?=[A-G]|\d+º)|-[A-G]/.test(tok)} /* G7(b13)(b9) é um acorde só */
+/* "A7)(B7", "(D7)(A7)*", "F-C7", "C)(2º": separa os acordes que vieram colados (o "2º" é marcação da 2ª vez) */
+function partesAcorde(tok){
+  const t=String(tok).replace(/\*+$/,"");
+  if(!acordeDuplo(t)){let u=t.replace(/^\((.*)\)$/,"$1");if(u[0]==="("&&!u.includes(")"))u=u.slice(1);if(u.endsWith(")")&&!u.includes("("))u=u.slice(0,-1);return[u]}
+  return t.split(/\)\s*\((?=[A-G]|\d+º)|-(?=[A-G])/).map(x=>x.replace(/^[(\s]+|[)\s*]+$/g,"")).filter(x=>/^[A-G]/.test(x));
+}
 function trChord(tok,sp){ // transpõe raiz e baixo
+  if(acordeDuplo(tok))return tok.replace(/(^|[(\-])([A-G](#|b)?)/g,(m,p,r)=>p+sp(r)).replace(/\/([A-G](#|b)?)/g,(m,b)=>"/"+sp(b));
   const lead=tok.startsWith("(")?"(":""; let s=lead?tok.slice(1):tok;
   const n=pn(s); if(!n) return tok;
   let rest=s.slice(n.len);
@@ -1414,7 +1422,7 @@ function applyNomes(){for(const k in EDITS){if(!k.endsWith("|__nome"))continue;l
 async function loadAdminEdits(){if((!ADMIN_KEY&&!PROF)||!sb)return;const {data,error}=await sb.rpc("admin_edicoes",{p_key:ADMIN_KEY});if(!error&&data)EDS_ALL=data;if(st.view==="review")drawReview()}
 function songReady(s){return !(s&&s.c!=null&&!s.completa)}
 /* ===== atualizar o app (o instalado no celular às vezes fica preso numa versão antiga) ===== */
-const APP_BUILD="16/12 12:30";
+const APP_BUILD="16/12 16:50";
 async function appAtualizar(auto){
   if(auto){try{const t=+sessionStorage.getItem("sc-upd")||0;if(Date.now()-t<90000)return;sessionStorage.setItem("sc-upd",String(Date.now()))}catch(e){return}}
   toast("Atualizando o app…");
@@ -1571,10 +1579,11 @@ function bancoShapes(name,inst){const ck=inst+"|"+name;if(_bancoCache.has(ck))re
 function acordeAlvo(name){
   let n=String(name).trim().replace(/[*>]+$/,"");while(/^\(.*\)$/.test(n))n=n.slice(1,-1);n=n.replace(/^\(/,"").replace(/[*>]+$/,"");
   while((n.match(/\)/g)||[]).length>(n.match(/\(/g)||[]).length&&n.endsWith(")"))n=n.slice(0,-1);
-  const r=pn(n);if(!r)return null;let t=n.slice(r.len),bass=null;
+  const r=pn(n);if(!r)return null;let t=n.slice(r.len).replace(/\(B(\d)/g,"(b$1"),bass=null; /* G#m7(B5) = G#m7(b5) */
   const bm=/\/([A-G](#|b)?)$/.exec(t);if(bm){bass=pn(bm[1]).pc;t=t.slice(0,bm.index)}
   if(/[A-G]/.test(t))return null;
-  t=t.replace(/[()\/,]/g," ").replace(/maj/g,"M").trim().replace(/^(m?)7(9|11|13)/,"$17 $2");
+  t=t.replace(/\(B(\d)/g,"(b$1").replace(/[()\/,]/g," ").replace(/maj/g,"M").trim().replace(/^(m?)7(9|11|13)/,"$17 $2");
+  let com3=false;if(/(^|\s)3(\s|$)/.test(t)&&/4/.test(t)){com3=true;t=t.replace(/(^|\s)3(?=\s|$)/,"$1")} /* C4/3, B4(3): 4ª junto com a 3ª */
   const req=new Set(),opt=new Set([0,7]);let third=4,sus=false,seventh=null,fifth=7,dim=false;
   if(/^(°|º|dim)/.test(t)){dim=true;t=t.replace(/^(°|º|dim)/,"").trim().replace(/^7/,"");req.add(3).add(6);opt.add(9);third=null;fifth=6}
   else if(/^ø/.test(t)){req.add(3).add(6).add(10);third=null;fifth=6;t=t.slice(1).replace(/^7/,"")}
@@ -1590,7 +1599,7 @@ function acordeAlvo(name){
     if(prevM){seventh=11;prevM=false}
     if(d===5){if(acc)fifth=7+acc;continue}
     if(d===9||d===2)req.add(mod(2+acc,12));
-    else if(d===11||d===4){if(!acc&&third===4&&(d===4||seventh!==11))sus=true;else req.add(mod(5+acc,12))}
+    else if(d===11||d===4){if(!acc&&!com3&&third===4&&(d===4||seventh!==11))sus=true;else req.add(mod(5+acc,12))}
     else if(d===13||d===6){if(d===13&&seventh==null&&!dim)seventh=10;req.add(mod(9+acc,12))}
     else return null;
   }
@@ -1609,6 +1618,7 @@ function acordeAlvo(name){
 const NAO_ACORDE=/^(Fim|Eu|Assim)$/; /* palavras da letra que parecem acorde */
 const AFINA={cavaco:[2,7,11,2],violao:[4,9,2,7,11,4]};
 function baixoOk(name,fr,inst){const a=acordeAlvo(name);if(!a||a.bass==null)return true;const open=AFINA[inst||(fr.length===6?"violao":"cavaco")];const i=fr.findIndex(f=>f>=0);return i>=0&&mod(open[i]+fr[i],12)===a.bass}
+let _semRaiz=false;
 function desenhoOk(name,fr,inst){
   const a=acordeAlvo(name);if(!a)return false; /* escrita que não dá para conferir: melhor "?" do que um desenho errado */
   const open=AFINA[inst||(fr.length===6?"violao":"cavaco")],soa=fr.map((f,i)=>f<0?null:mod(open[i]+f,12));
@@ -1621,8 +1631,20 @@ function desenhoOk(name,fr,inst){
     const sobra=a.req.size-vagas;if(falta.length>Math.max(0,sobra))return false;
     if(falta.some(x=>![2,5,9].includes(x)))return false;
   }
-  if((a.req.size<=1||(a.raiz&&a.req.size<vagas))&&!rel.has(0))return false; /* com baixo fora do acorde, a tônica entra sempre que couber */                      /* tríade precisa da tônica (tétrades podem vir sem, como no dicionário) */
+  if((a.req.size<=1||(a.raiz&&!_semRaiz&&a.req.size<vagas))&&!rel.has(0))return false; /* com baixo fora do acorde, a tônica entra sempre que couber */                      /* tríade precisa da tônica (tétrades podem vir sem, como no dicionário) */
   return true;
+}
+/* gerador de reserva: monta o desenho direto das notas do acorde, para grafias que o gerador antigo não entende */
+function genAlvo(name){
+  const a=acordeAlvo(name);if(!a)return[];
+  const pcs=new Set([...a.req,...a.opt].map(x=>mod(a.root+x,12)));pcs.add(a.root);
+  const opts=OPEN.map(o=>{const r=[];for(let f=0;f<=12;f++)if(pcs.has(mod(o+f,12)))r.push(f);return r}),c=[];
+  for(const x of opts[0])for(const y of opts[1])for(const z of opts[2])for(const w of opts[3]){
+    const fr=[x,y,z,w],pr=fr.filter(f=>f>0);if(!pr.length)continue;const lo=Math.min(...pr),hi=Math.max(...pr);if(hi-lo>3)continue;
+    if(!desenhoOk(name,fr,"cavaco"))continue;
+    c.push({fr,lo,sc:lo*0.9+(hi-lo)*0.6+fr.filter(f=>f===0).length*1.2+(hi>10?3:0)-(mod(OPEN[0]+x,12)===(a.bass??a.root)?1.2:0)})}
+  c.sort((p,q)=>p.sc-q.sc);const res=[];for(const k of c){if(res.every(r=>Math.abs(r.lo-k.lo)>=2))res.push(k);if(res.length>=4)break}
+  return res;
 }
 const _shapeCache2=new Map();
 function shapes(name){
@@ -1630,6 +1652,8 @@ function shapes(name){
   let d=dicShape(name);if(d&&!desenhoOk(name,d.fr,"cavaco"))d=null;
   let gen=genShapes(name).filter(g=>desenhoOk(name,g.fr,"cavaco"));
   if(!d&&!gen.length&&/\/[A-G]/.test(name))gen=genShapes(name,true).filter(g=>desenhoOk(name,g.fr,"cavaco")); /* cavaco: a nota do baixo entra no acorde, sem precisar ser a mais grave */
+  if(!d&&!gen.length)gen=genAlvo(name);
+  if(!d&&!gen.length){_semRaiz=true;try{gen=genAlvo(name)}finally{_semRaiz=false}} /* baixo fora do acorde que não cabe com a tônica: fica sem a tônica */
   const bk=bancoShapes(name,"cavaco").filter(b=>desenhoOk(name,b.fr,"cavaco")&&(!d||b.fr.join()!==d.fr.join())).slice(0,4);
   const has=new Set([d,...bk].filter(Boolean).map(x=>x.fr.join()));
   const res=[...(d?[d]:[]),...bk,...gen.filter(g=>!has.has(g.fr.join())).slice(0,Math.max(1,4-bk.length))];
@@ -2238,7 +2262,7 @@ function renderSheet(lines,sp,width,fs){
       if(segK.length) h+=`<span class="r cr">${rowHTML(segK,off)}</span>`;
       if(l.t!=="chords") h+=`<span class="r${l.bold?" refrao":""}">${textHTML(segT.replace(/\s+$/,""),l.tab)}</span>`;
     }
-    if(l.ch) for(const[,raw] of l.ch) if(CHORD.test(raw)&&!TABRE.test(raw)) used.add(trChord(raw,sp).replace(/^\((.*)\)$/,"$1"));
+    if(l.ch) for(const[,raw] of l.ch) if(CHORD.test(raw)&&!TABRE.test(raw)) for(const pt of partesAcorde(trChord(raw,sp))) used.add(pt);
   }
   return{html:h,used,n:mref.n};
 }
@@ -3282,7 +3306,7 @@ document.addEventListener("click",e=>{
   else if(d.rm!=null){const r=repById(st.rep);const [x]=r.items.splice(+d.rm,1);save();drawRep();toast("Removida: "+(byId(x.id)||{}).title)}
   else if(d.ch){
     if((play.on||play.shown)&&play.mode==="compasso"&&MEASURES&&d.m!==undefined&&t.closest("#sheet")){play.m=+d.m;showMeasure(play.m);drawRol();return}
-    openDrawer("acorde",{name:d.ch,i:0})}
+    openDrawer("acorde",{name:partesAcorde(d.ch)[0]||d.ch,i:0})}
   else if(d.tool){
     if(d.tool==="palco") return setStage(!st.stage);
     if(d.tool==="ouvir") return ouvir(byId(st.id));
