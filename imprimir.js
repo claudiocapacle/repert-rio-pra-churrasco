@@ -37,10 +37,12 @@
 }
 `;document.head.appendChild(s)})();
 
+const RS0=renderSheet;
 const ICO_IMPR='<svg class="pr" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>';
 const PR_W=703,PR_H=1000; /* área útil da folha A4 (96 px por polegada, margens de 11–12 mm) */
 
-{const _ce=window.chipsExtras;window.chipsExtras=function(s){return (_ce?_ce.apply(this,arguments):"")+`<button class="learn alt" data-imprimir="1">${ICO_IMPR}Imprimir</button>`}}
+{const _ce=window.chipsExtras;window.chipsExtras=function(s){return (_ce?_ce.apply(this,arguments):"")+`<button class="learn alt" data-imprimir="1">${ICO_IMPR}Imprimir${!isPro()?`<span class="lock sm">PRO</span>`:""}</button>`}}
+try{PREM_WHY.imprimir="Imprimir a cifra é do Premium: sai numa folha A4 com os desenhos dos acordes, no tom e na versão que você escolher.";PREM_IMG.imprimir="impr";if(!PREM_FEAT.some(f=>f.k==="impr"))PREM_FEAT.push({k:"impr",t:"Imprimir a cifra",s:"A cifra numa folha A4, com os desenhos dos acordes, no tom que você escolher.",d:"A cifra sai numa folha A4 (ou duas, nas músicas grandes), com o nome, o tom, a versão e os desenhos de todos os acordes. Do jeito que você deixou na tela: no tom e na versão que escolheu."});PZ_WHY.imprimir="ferr"}catch(e){}
 
 function prTopo(s){
   const cv=curVer(s),part=typeof partOn==="function"&&partOn(s);
@@ -55,7 +57,7 @@ function prAcordes(used){
 function prCifra(lines,sp,width,fs){
   const fit=st.fit;st.fit=true;let h="",used=new Set();
   try{for(const l of lines){if(l.t==="gap"){h+=`<span class="gap"></span>`;continue}
-    const r=renderSheet([l],sp,width,fs);r.used.forEach(c=>used.add(c));h+=`<span class="pl">${r.html}</span>`}}
+    const r=RS0([l],sp,width,fs);r.used.forEach(c=>used.add(c));h+=`<span class="pl">${r.html}</span>`}}
   finally{st.fit=fit}
   return{html:h,used:[...used]};
 }
@@ -84,6 +86,7 @@ function prMonta(){
 function prPrepara(){const h=prMonta();if(!h)return false;let a=$("printarea");if(!a){a=document.createElement("div");a.id="printarea";document.body.appendChild(a)}a.innerHTML=h;return true}
 function prLimpa(){const a=$("printarea");if(a)a.remove()}
 function imprimirCifra(){
+  if(!isPro())return openDrawer("upsell",{why:"imprimir"});
   if(!prPrepara())return toast("Abra a cifra para imprimir");
   const imgs=[...$("printarea").querySelectorAll("img")];
   Promise.all(imgs.map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r}))).then(()=>{
@@ -92,5 +95,37 @@ function imprimirCifra(){
 }
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-imprimir]");if(b){e.preventDefault();imprimirCifra()}});
 /* Ctrl+P no computador, na página da música, também sai no formato de impressão */
-addEventListener("beforeprint",()=>{if(!$("printarea")&&st.view==="song")prPrepara()});
+addEventListener("beforeprint",()=>{if($("printarea")||st.view!=="song")return;
+  if(isPro())return prPrepara();
+  const a=document.createElement("div");a.id="printarea";a.innerHTML=`<div class="prfolha"><div class="prtopo"><div><h1>Imprimir a cifra é do Premium</h1><div class="prart">No SambaCifra Premium a cifra sai numa folha A4, com os desenhos dos acordes.</div></div><div class="prmarca"><b>sambacifra</b>sambacifra.com.br</div></div></div>`;document.body.appendChild(a)});
 addEventListener("afterprint",()=>setTimeout(prLimpa,300));
+
+/* ---------- Ver em 2 colunas (telas largas: tablet, computador, celular deitado) ---------- */
+(function(){const c=document.createElement("style");c.textContent=`
+#sheet.duas{column-count:2;column-gap:36px;column-rule:1px solid var(--line)}
+#sheet.duas .pl{display:block;break-inside:avoid}
+`;document.head.appendChild(c)})();
+const COL2_MIN=600,COL2_GAP=36;
+const col2Cabe=w=>(w||0)>=COL2_MIN;
+const col2On=w=>!!store.cols2&&col2Cabe(w);
+const col2Larg=()=>{const w=document.querySelector("#view .sheetwrap");return w?w.clientWidth:innerWidth-32};
+window.renderSheet=function(lines,sp,width,fs){
+  if(!col2On(width))return RS0.apply(this,arguments);
+  const w=Math.floor((width-COL2_GAP)/2),fit=st.fit;st.fit=true;let h="",used=new Set(),n=0;
+  try{for(const l of lines){if(l.t==="gap"){h+=`<span class="gap"></span>`;continue}
+    const r=RS0([l],sp,w,fs);r.used.forEach(c=>used.add(c));
+    h+=`<span class="pl">${n?r.html.replace(/data-m="(\d+)"/g,(x,m)=>`data-m="${+m+n}"`):r.html}</span>`;n+=r.n}}
+  finally{st.fit=fit}
+  return{html:h,used,n};
+};
+function col2Marca(){const sh=$("sheet");if(sh)sh.classList.toggle("duas",st.view==="song"&&col2On(col2Larg()))}
+{const _ds=window.drawSong;window.drawSong=function(){_ds.apply(this,arguments);col2Marca()}}
+{const _rs=window.redrawSheet;window.redrawSheet=function(){_rs.apply(this,arguments);col2Marca()}}
+{const _sh=window.drawSongHead;window.drawSongHead=function(){_sh.apply(this,arguments);try{
+  if(!col2Cabe(col2Larg()))return;const f=document.querySelector("#shead [data-fit]");if(!f)return;
+  f.insertAdjacentHTML("afterend",`<button class="chip ${store.cols2?"on":""}" data-cols2 aria-pressed="${!!store.cols2}">${ICO_COL2}2 colunas</button>`);
+  if(store.cols2)f.hidden=true; /* em 2 colunas as linhas já se ajustam à coluna */
+}catch(e){}}}
+const ICO_COL2='<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/></svg>';
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-cols2]");if(!b)return;
+  store.cols2=!store.cols2;save();drawSong();toast(store.cols2?"Cifra em 2 colunas":"Cifra em 1 coluna")});
