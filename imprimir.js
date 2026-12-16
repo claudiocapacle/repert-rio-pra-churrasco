@@ -51,7 +51,7 @@ function prTopo(s){
     <div class="prmarca"><b>sambacifra</b>sambacifra.com.br</div></div>`;
 }
 function prAcordes(used){
-  return used.length?`<div class="pracordes">${used.map(c=>`<div>${svgShape(shapes(c)[0],40)}<span>${esc(c)}</span></div>`).join("")}</div>`:"";
+  used=used.filter(c=>!(typeof NAO_ACORDE!=="undefined"&&NAO_ACORDE.test(c)));return used.length?`<div class="pracordes">${used.map(c=>`<div>${svgShape(shapes(c)[0],40)}<span>${esc(c)}</span></div>`).join("")}</div>`:"";
 }
 /* a cifra, linha a linha: cada linha (acordes + letra) fica junta, sem quebrar entre colunas ou folhas */
 function prCifra(lines,sp,width,fs){

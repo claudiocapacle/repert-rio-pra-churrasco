@@ -997,18 +997,20 @@ function chordSpec(name){
   let suf=name.replace(/^\(/,"").slice(n.len).replace(/\)$/,"");
   suf=suf.replace(/\*+$/,"").replace(/\)$/,"");
   let bass=null; const bm=/\/([A-G](#|b)?)$/.exec(suf); if(bm){bass=pn(bm[1]).pc;suf=suf.slice(0,bm.index)}
-  suf=suf.replace(/7\+/,"7M").replace(/(\d+)([#+])(?!\d)/g,"#$1").replace(/(\d+)-(?!\d)/g,"b$1");
+  suf=suf.replace(/^(m?)7(9|11|13)/,"$17/$2").replace(/7\+/,"7M").replace(/(\d+)([#+])(?!\d)/g,"#$1").replace(/(\d+)-(?!\d)/g,"b$1").replace(/(\d+)b(?!\d)/g,"b$1");
   const iv=new Map(); // intervalo -> prioridade (maior = mais essencial)
   let third=4, fifth=7, sus=false;
-  if(/[°º]|dim/.test(suf)){iv.set(3,5);iv.set(6,5);iv.set(9,4);iv.set(0,2);return{root:n.pc,iv,bass}}
-  if(/ø/.test(suf)){iv.set(3,5);iv.set(6,5);iv.set(10,5);iv.set(0,2);return{root:n.pc,iv,bass}}
+  const extras=x=>{for(const m of x.matchAll(/([b#+-]?)(\d+)/g)){const acc=m[1]==="b"||m[1]==="-"?-1:(m[1]==="#"||m[1]==="+")?1:0,d=+m[2];
+    if(d===9||d===2)iv.set(mod(2+acc,12),3);else if(d===11||d===4)iv.set(mod(5+acc,12),3);else if(d===13||d===6)iv.set(mod(9+acc,12),3);else if(d===7&&acc===1)iv.set(11,3)}};
+  if(/[°º]|dim/.test(suf)){iv.set(3,5);iv.set(6,5);iv.set(9,4);iv.set(0,2);extras(suf.replace(/[°º]|dim/g,"").replace(/^7(?![+#])/,""));return{root:n.pc,iv,bass}}
+  if(/ø/.test(suf)){iv.set(3,5);iv.set(6,5);iv.set(10,5);iv.set(0,2);extras(suf.replace(/ø/g,"").replace(/^7/,""));return{root:n.pc,iv,bass}}
   if(/^m(?!aj)/.test(suf)){third=3;suf=suf.slice(1)}
   let s=suf.replace(/7M|maj7|7\+/,()=>{iv.set(11,5);return""});
-  if(/sus/.test(s)){sus=true;s=s.replace(/sus4?/,"")}
+  if(/sus/.test(s)){sus=true;s=s.replace(/sus4?/," ")}
   s=s.replace(/^\+|aug/,()=>{fifth=8;return""});
   for(const m of s.matchAll(/([b#+-]?)(\d+)/g)){
     const acc=m[1]==="b"||m[1]==="-"?-1:(m[1]==="#"||m[1]==="+")?1:0, d=+m[2];
-    if(d===7) iv.set(10,5);
+    if(d===7) iv.set(acc===1?11:10,5);
     else if(d===6) iv.set(9,5);
     else if(d===5){ if(acc) fifth=7+acc; }
     else if(d===9||d===2) iv.set(2+acc,3);
@@ -1412,7 +1414,7 @@ function applyNomes(){for(const k in EDITS){if(!k.endsWith("|__nome"))continue;l
 async function loadAdminEdits(){if((!ADMIN_KEY&&!PROF)||!sb)return;const {data,error}=await sb.rpc("admin_edicoes",{p_key:ADMIN_KEY});if(!error&&data)EDS_ALL=data;if(st.view==="review")drawReview()}
 function songReady(s){return !(s&&s.c!=null&&!s.completa)}
 /* ===== atualizar o app (o instalado no celular às vezes fica preso numa versão antiga) ===== */
-const APP_BUILD="15/12 21:45";
+const APP_BUILD="16/12 12:30";
 async function appAtualizar(auto){
   if(auto){try{const t=+sessionStorage.getItem("sc-upd")||0;if(Date.now()-t<90000)return;sessionStorage.setItem("sc-upd",String(Date.now()))}catch(e){return}}
   toast("Atualizando o app…");
@@ -1565,14 +1567,68 @@ function bancoShapes(name,inst){const ck=inst+"|"+name;if(_bancoCache.has(ck))re
     for(const d of [d0,d0-12]){if(d!==0&&fr.some(f=>f===0))continue;const n=fr.map(f=>f<0?-1:f+d);if(n.some(f=>f===0&&d!==0)||n.some(f=>f<-1)||(d!==0&&n.some(f=>f>=0&&f<1)))continue;if(Math.max(...n)>max)continue;if(!best||Math.max(...n)<Math.max(...best))best=n}
     if(best){const k=best.join();if(!vis.has(k)){vis.add(k);out.push({fr:best,rev:true,lo:Math.min(...best.filter(f=>f>0))||0})}}}
   out.sort((a,b)=>a.lo-b.lo);_bancoCache.set(ck,out);return out}
+/* ---------- conferência dos desenhos: só mostra desenho que tem exatamente as notas do acorde escrito ---------- */
+function acordeAlvo(name){
+  let n=String(name).trim().replace(/[*>]+$/,"");while(/^\(.*\)$/.test(n))n=n.slice(1,-1);n=n.replace(/^\(/,"").replace(/[*>]+$/,"");
+  while((n.match(/\)/g)||[]).length>(n.match(/\(/g)||[]).length&&n.endsWith(")"))n=n.slice(0,-1);
+  const r=pn(n);if(!r)return null;let t=n.slice(r.len),bass=null;
+  const bm=/\/([A-G](#|b)?)$/.exec(t);if(bm){bass=pn(bm[1]).pc;t=t.slice(0,bm.index)}
+  if(/[A-G]/.test(t))return null;
+  t=t.replace(/[()\/,]/g," ").replace(/maj/g,"M").trim().replace(/^(m?)7(9|11|13)/,"$17 $2");
+  const req=new Set(),opt=new Set([0,7]);let third=4,sus=false,seventh=null,fifth=7,dim=false;
+  if(/^(°|º|dim)/.test(t)){dim=true;t=t.replace(/^(°|º|dim)/,"").trim().replace(/^7/,"");req.add(3).add(6);opt.add(9);third=null;fifth=6}
+  else if(/^ø/.test(t)){req.add(3).add(6).add(10);third=null;fifth=6;t=t.slice(1).replace(/^7/,"")}
+  else if(/^m/.test(t)){third=3;t=t.slice(1)}
+  const toks=t.match(/sus|add|M|[b#+-]?\d+[b#+-]?|[+#]/g)||[];
+  if(t.replace(/sus|add|M|[b#+-]?\d+[b#+-]?|[+#]|\s/g,""))return null;
+  let prevM=false;
+  for(const k of toks){
+    if(k==="sus"){sus=true;continue} if(k==="add")continue; if(k==="M"){prevM=true;continue}
+    if(k==="+"||k==="#"){fifth=8;continue}
+    const m=/^([b#+-]?)(\d+)([b#+-]?)$/.exec(k),a=m[1]||m[3],d=+m[2],acc=a==="b"||a==="-"?-1:a==="#"||a==="+"?1:0;
+    if(d===7){seventh=prevM||acc===1?11:dim?null:acc===-1?9:10;if(dim&&!prevM)req.add(9);prevM=false;continue}
+    if(prevM){seventh=11;prevM=false}
+    if(d===5){if(acc)fifth=7+acc;continue}
+    if(d===9||d===2)req.add(mod(2+acc,12));
+    else if(d===11||d===4){if(!acc&&third===4&&(d===4||seventh!==11))sus=true;else req.add(mod(5+acc,12))}
+    else if(d===13||d===6){if(d===13&&seventh==null&&!dim)seventh=10;req.add(mod(9+acc,12))}
+    else return null;
+  }
+  if(prevM)seventh=11;
+  if(sus){req.add(5);third=null}
+  if(third!=null)req.add(third);if(seventh!=null)req.add(seventh);
+  if(fifth!==7){req.add(fifth);opt.delete(7)}
+  return{root:r.pc,bass,req,opt};
+}
+const NAO_ACORDE=/^(Fim|Eu|Assim)$/; /* palavras da letra que parecem acorde */
+const AFINA={cavaco:[2,7,11,2],violao:[4,9,2,7,11,4]};
+function baixoOk(name,fr,inst){const a=acordeAlvo(name);if(!a||a.bass==null)return true;const open=AFINA[inst||(fr.length===6?"violao":"cavaco")];const i=fr.findIndex(f=>f>=0);return i>=0&&mod(open[i]+fr[i],12)===a.bass}
+function desenhoOk(name,fr,inst){
+  const a=acordeAlvo(name);if(!a)return false; /* escrita que não dá para conferir: melhor "?" do que um desenho errado */
+  const open=AFINA[inst||(fr.length===6?"violao":"cavaco")],soa=fr.map((f,i)=>f<0?null:mod(open[i]+f,12));
+  const tocadas=soa.filter(x=>x!=null);if(!tocadas.length)return false;
+  const rel=new Set(tocadas.map(x=>mod(x-a.root,12))),ok=new Set([...a.req,...a.opt]);
+  if(a.bass!=null)ok.add(mod(a.bass-a.root,12));
+  for(const x of rel)if(!ok.has(x))return false;                 /* nota que não é do acorde */
+  const cordas=fr.filter(f=>f>=0).length,vagas=cordas-(a.bass!=null&&!a.req.has(mod(a.bass-a.root,12))&&a.bass!==a.root?1:0);
+  const falta=[...a.req].filter(x=>!rel.has(x));
+  if(falta.length){ /* só aceita faltar extensão natural (9, 11, 13) quando não cabe tudo nas cordas */
+    const sobra=a.req.size-vagas;if(falta.length>Math.max(0,sobra))return false;
+    if(falta.some(x=>![2,5,9].includes(x)))return false;
+  }
+  if(a.req.size<=1&&!rel.has(0))return false;                      /* tríade precisa da tônica (tétrades podem vir sem, como no dicionário) */
+  return true;
+}
 const _shapeCache2=new Map();
 function shapes(name){
   if(_shapeCache2.has(name))return _shapeCache2.get(name);
-  const d=dicShape(name);let gen=genShapes(name);
+  let d=dicShape(name);if(d&&!desenhoOk(name,d.fr,"cavaco"))d=null;
+  let gen=genShapes(name).filter(g=>desenhoOk(name,g.fr,"cavaco"));
   if(!d&&!gen.length&&/\/[A-G]/.test(name))gen=genShapes(name.replace(/\/[A-G](#|b)?$/,""));
-  const bk=bancoShapes(name,"cavaco").filter(b=>!d||b.fr.join()!==d.fr.join()).slice(0,4);
+  const bk=bancoShapes(name,"cavaco").filter(b=>desenhoOk(name,b.fr,"cavaco")&&(!d||b.fr.join()!==d.fr.join())).slice(0,4);
   const has=new Set([d,...bk].filter(Boolean).map(x=>x.fr.join()));
-  const res=[...(d?[d]:[]),...bk,...gen.filter(g=>!has.has(g.fr.join())).slice(0,Math.max(1,4-bk.length))];
+  let res=[...(d?[d]:[]),...bk,...gen.filter(g=>!has.has(g.fr.join())).slice(0,Math.max(1,4-bk.length))];
+  if(/\/[A-G]/.test(name)){res=res.map(x=>baixoOk(name,x.fr,"cavaco")?x:{...x,semBaixo:true});res=[...res.filter(x=>!x.semBaixo),...res.filter(x=>x.semBaixo)]}
   _shapeCache2.set(name,res);return res;
 }
 /* ================= servidor (Supabase) ================= */
@@ -2159,7 +2215,7 @@ function drawSong(){
   const {html,used,n}=renderSheet(lines,sp,$("sheet").parentElement.clientWidth,st.stage?st.fs+4:st.fs);
   MEASURES=temTempos(lines)?n:0;if(!MEASURES&&play.speed==="bpm")play.speed=3;
   $("sheet").innerHTML=html;
-  $("strip").innerHTML=[...used].map(c=>`<button data-ch="${esc(c)}" aria-label="Ver ${esc(c)}">${svgShape(shapes(c)[0],52)}<span class="nm">${esc(c)}</span></button>`).join("");
+  $("strip").innerHTML=[...used].filter(c=>!NAO_ACORDE.test(c)).map(c=>`<button data-ch="${esc(c)}" aria-label="Ver ${esc(c)}">${svgShape(shapes(c)[0],52)}<span class="nm">${esc(c)}</span></button>`).join("");
   if(st.rep){const r=curRep(),n=r.items.length,p=r.items[st.idx-1],q=r.items[st.idx+1];
     $("pos").textContent=`${st.idx+1}/${n}`;
     $("prev").disabled=!p;$("prev").textContent=p?"‹ "+(byId(p.id)||{}).title:"";
@@ -2487,9 +2543,9 @@ function drawDrawer(){
     if($("af")) $("af").onsubmit=e=>{e.preventDefault();const u=$("au").value.trim();if(u&&!/^https:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(u))return toast("Use um link do YouTube");
       saveMeta(s.id,{bpm:(meta[s.id]||{}).bpm||null,aula:u||null},"Aula salva").then(closeDrawer)};
   } else if(dr.kind==="acorde"){
-    const vio=bancoShapes(dr.name,"violao"),inst=vio.length&&dr.inst==="violao"?"violao":"cavaco";
+    const vio=bancoShapes(dr.name,"violao").filter(b=>desenhoOk(dr.name,b.fr,"violao")),inst=vio.length&&dr.inst==="violao"?"violao":"cavaco";
     const all=inst==="violao"?vio:shapes(dr.name),sh=all[dr.i||0];
-    B.innerHTML=`<div class="diag"><div>${svgShape(sh,120)}</div><div><div class="nm">${esc(dr.name)}</div><p class="sub" style="margin:4px 0 10px">${all.length?(all.length>1?`Posição ${(dr.i||0)+1} de ${all.length}`:""):"Ainda sem desenho"}${sh&&shapeBase(sh)>1?`<br><b style="color:var(--ink)">Começa na ${shapeBase(sh)}ª casa</b>`:""}</p>
+    B.innerHTML=`<div class="diag"><div>${svgShape(sh,120)}</div><div><div class="nm">${esc(dr.name)}</div><p class="sub" style="margin:4px 0 10px">${all.length?(all.length>1?`Posição ${(dr.i||0)+1} de ${all.length}`:""):"Ainda sem desenho"}${sh&&shapeBase(sh)>1?`<br><b style="color:var(--ink)">Começa na ${shapeBase(sh)}ª casa</b>`:""}${sh&&sh.semBaixo?`<br><span>Sem o baixo ${esc(dr.name.split("/").pop())}: no cavaco fica o acorde de cima</span>`:""}</p>
      ${all.length>1?`<div style="display:flex;gap:6px"><button class="ghost" id="pp">‹</button><button class="ghost" id="pn">Outra posição ›</button></div>`:""}</div></div>
      ${vio.length?`<div class="chips" style="justify-content:center;margin-top:12px"><button class="chip ${inst==="cavaco"?"on":""}" id="inC">Cavaquinho</button><button class="chip ${inst==="violao"?"on":""}" id="inV">Violão</button></div>`:""}
      <p class="sub" style="margin-top:10px;text-align:center">${inst==="violao"?"Violão em Mi Lá Ré Sol Si Mi · corda 6 (Mi grave) à esquerda · × = não tocar":"Cavaquinho em Ré Sol Si Ré · corda 4 (Ré grave) à esquerda"}</p>`;
