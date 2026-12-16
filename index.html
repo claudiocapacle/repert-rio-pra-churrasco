@@ -1422,7 +1422,7 @@ function applyNomes(){for(const k in EDITS){if(!k.endsWith("|__nome"))continue;l
 async function loadAdminEdits(){if((!ADMIN_KEY&&!PROF)||!sb)return;const {data,error}=await sb.rpc("admin_edicoes",{p_key:ADMIN_KEY});if(!error&&data)EDS_ALL=data;if(st.view==="review")drawReview()}
 function songReady(s){return !(s&&s.c!=null&&!s.completa)}
 /* ===== atualizar o app (o instalado no celular às vezes fica preso numa versão antiga) ===== */
-const APP_BUILD="16/12 16:50";
+const APP_BUILD="16/12 16:45";
 async function appAtualizar(auto){
   if(auto){try{const t=+sessionStorage.getItem("sc-upd")||0;if(Date.now()-t<90000)return;sessionStorage.setItem("sc-upd",String(Date.now()))}catch(e){return}}
   toast("Atualizando o app…");
@@ -1618,7 +1618,7 @@ function acordeAlvo(name){
 const NAO_ACORDE=/^(Fim|Eu|Assim)$/; /* palavras da letra que parecem acorde */
 const AFINA={cavaco:[2,7,11,2],violao:[4,9,2,7,11,4]};
 function baixoOk(name,fr,inst){const a=acordeAlvo(name);if(!a||a.bass==null)return true;const open=AFINA[inst||(fr.length===6?"violao":"cavaco")];const i=fr.findIndex(f=>f>=0);return i>=0&&mod(open[i]+fr[i],12)===a.bass}
-let _semRaiz=false;
+let _semRaiz=false,_folga=0;
 function desenhoOk(name,fr,inst){
   const a=acordeAlvo(name);if(!a)return false; /* escrita que não dá para conferir: melhor "?" do que um desenho errado */
   const open=AFINA[inst||(fr.length===6?"violao":"cavaco")],soa=fr.map((f,i)=>f<0?null:mod(open[i]+f,12));
@@ -1628,7 +1628,7 @@ function desenhoOk(name,fr,inst){
   const vagas=fr.filter(f=>f>=0).length;
   const falta=[...a.req].filter(x=>!rel.has(x));
   if(falta.length){ /* só aceita faltar extensão natural (9, 11, 13) quando não cabe tudo nas cordas */
-    const sobra=a.req.size-vagas;if(falta.length>Math.max(0,sobra))return false;
+    const sobra=a.req.size-vagas+_folga;if(falta.length>Math.max(0,sobra))return false;
     if(falta.some(x=>![2,5,9].includes(x)))return false;
   }
   if((a.req.size<=1||(a.raiz&&!_semRaiz&&a.req.size<vagas))&&!rel.has(0))return false; /* com baixo fora do acorde, a tônica entra sempre que couber */                      /* tríade precisa da tônica (tétrades podem vir sem, como no dicionário) */
@@ -1654,6 +1654,7 @@ function shapes(name){
   if(!d&&!gen.length&&/\/[A-G]/.test(name))gen=genShapes(name,true).filter(g=>desenhoOk(name,g.fr,"cavaco")); /* cavaco: a nota do baixo entra no acorde, sem precisar ser a mais grave */
   if(!d&&!gen.length)gen=genAlvo(name);
   if(!d&&!gen.length){_semRaiz=true;try{gen=genAlvo(name)}finally{_semRaiz=false}} /* baixo fora do acorde que não cabe com a tônica: fica sem a tônica */
+  if(!d&&!gen.length){_folga=1;try{gen=genAlvo(name)}finally{_folga=0}} /* acorde com notas demais para o braço: deixa de fora uma extensão natural (9, 11 ou 13) */
   const bk=bancoShapes(name,"cavaco").filter(b=>desenhoOk(name,b.fr,"cavaco")&&(!d||b.fr.join()!==d.fr.join())).slice(0,4);
   const has=new Set([d,...bk].filter(Boolean).map(x=>x.fr.join()));
   const res=[...(d?[d]:[]),...bk,...gen.filter(g=>!has.has(g.fr.join())).slice(0,Math.max(1,4-bk.length))];
