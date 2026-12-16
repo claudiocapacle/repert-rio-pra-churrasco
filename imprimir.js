@@ -75,7 +75,10 @@ function prMonta(){
     return{cols,fs,c,folhas:Math.ceil(total/PR_H)};
   };
   /* ordem de preferência: 1 folha em 1 coluna com letra boa, 1 folha em 2 colunas, 2 folhas em 1 coluna, o que der */
-  const tent=[[1,14,1],[1,13,1],[1,12,1],[2,12,1],[2,11.5,1],[2,11,1],[1,11.5,1],[1,14,2],[1,13,2],[1,12,2],[2,12,2],[2,11.5,2],[1,11.5,2],[2,11,2],[1,11,2]];
+  let tent=[[1,14,1],[1,13,1],[1,12,1],[2,12,1],[2,11.5,1],[2,11,1],[1,11.5,1],[1,14,2],[1,13,2],[1,12,2],[2,12,2],[2,11.5,2],[1,11.5,2],[2,11,2],[1,11,2]];
+  /* quem está vendo em 2 colunas na tela imprime em 2 colunas também */
+  const duas=typeof col2On==="function"&&col2On(col2Larg());
+  if(duas)tent=[[2,13,1],[2,12,1],[2,11.5,1],[2,11,1],[2,13,2],[2,12,2],[2,11.5,2],[2,11,2]];
   let esc_=null;
   try{for(const[cols,fs,max] of tent){const r=mede(cols,fs);if(r.folhas<=max){esc_=r;break}}
     if(!esc_)esc_=mede(2,11);}
