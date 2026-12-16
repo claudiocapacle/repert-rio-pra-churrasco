@@ -1023,8 +1023,8 @@ function chordSpec(name){
   return{root:n.pc,iv,bass};
 }
 const shapeCache=new Map();
-function genShapes(name){
-  if(shapeCache.has(name)) return shapeCache.get(name);
+function genShapes(name,livre){
+  const ck=livre?name+"|livre":name;if(shapeCache.has(ck)) return shapeCache.get(ck);
   const sp=chordSpec(name); let res=[];
   if(sp){
     const pcs=new Map(); for(const[i,p] of sp.iv) pcs.set(mod(sp.root+i,12),p);
@@ -1039,7 +1039,7 @@ function genShapes(name){
       const lo=Math.min(...pressed), hi=Math.max(...pressed); if(hi-lo>3) continue;
       const got=new Set(fr.map((f,i)=>mod(OPEN[i]+f,12)));
       if(!req.every(p=>got.has(p))) continue;
-      if(sp.bass!=null&&mod(OPEN[0]+a,12)!==sp.bass) continue;
+      if(sp.bass!=null&&!livre&&mod(OPEN[0]+a,12)!==sp.bass) continue;
       let sc=lo*0.9+(hi-lo)*0.6+fr.filter(f=>f===0).length*1.2+(hi>10?3:0);
       if(sp.bass==null&&mod(OPEN[0]+a,12)===sp.root) sc-=1.2;
       sc-=got.size*0.3;
@@ -1048,7 +1048,7 @@ function genShapes(name){
     cands.sort((x,y)=>x.sc-y.sc);
     for(const c of cands){ if(res.every(r=>Math.abs(r.lo-c.lo)>=2)) res.push(c); if(res.length>=4) break; }
   }
-  shapeCache.set(name,res); return res;
+  shapeCache.set(ck,res); return res;
 }
 function shapeBase(sh){if(!sh)return 1;const pressed=sh.fr.filter(f=>f>0);if(!pressed.length)return 1;return Math.max(...sh.fr)<=5?1:Math.min(...pressed)}
 function svgShape(sh,w=72){
@@ -1598,6 +1598,7 @@ function acordeAlvo(name){
   if(sus){req.add(5);third=null}
   if(third!=null)req.add(third);if(seventh!=null)req.add(seventh);
   if(fifth!==7){req.add(fifth);opt.delete(7)}
+  if(bass!=null&&bass!==r.pc)req.add(mod(bass-r.pc,12)); /* no cavaco o baixo não precisa ser a nota mais grave, mas é nota do acorde */
   return{root:r.pc,bass,req,opt};
 }
 const NAO_ACORDE=/^(Fim|Eu|Assim)$/; /* palavras da letra que parecem acorde */
@@ -1608,9 +1609,8 @@ function desenhoOk(name,fr,inst){
   const open=AFINA[inst||(fr.length===6?"violao":"cavaco")],soa=fr.map((f,i)=>f<0?null:mod(open[i]+f,12));
   const tocadas=soa.filter(x=>x!=null);if(!tocadas.length)return false;
   const rel=new Set(tocadas.map(x=>mod(x-a.root,12))),ok=new Set([...a.req,...a.opt]);
-  if(a.bass!=null)ok.add(mod(a.bass-a.root,12));
   for(const x of rel)if(!ok.has(x))return false;                 /* nota que não é do acorde */
-  const cordas=fr.filter(f=>f>=0).length,vagas=cordas-(a.bass!=null&&!a.req.has(mod(a.bass-a.root,12))&&a.bass!==a.root?1:0);
+  const vagas=fr.filter(f=>f>=0).length;
   const falta=[...a.req].filter(x=>!rel.has(x));
   if(falta.length){ /* só aceita faltar extensão natural (9, 11, 13) quando não cabe tudo nas cordas */
     const sobra=a.req.size-vagas;if(falta.length>Math.max(0,sobra))return false;
@@ -1624,11 +1624,10 @@ function shapes(name){
   if(_shapeCache2.has(name))return _shapeCache2.get(name);
   let d=dicShape(name);if(d&&!desenhoOk(name,d.fr,"cavaco"))d=null;
   let gen=genShapes(name).filter(g=>desenhoOk(name,g.fr,"cavaco"));
-  if(!d&&!gen.length&&/\/[A-G]/.test(name))gen=genShapes(name.replace(/\/[A-G](#|b)?$/,""));
+  if(!d&&!gen.length&&/\/[A-G]/.test(name))gen=genShapes(name,true).filter(g=>desenhoOk(name,g.fr,"cavaco")); /* cavaco: a nota do baixo entra no acorde, sem precisar ser a mais grave */
   const bk=bancoShapes(name,"cavaco").filter(b=>desenhoOk(name,b.fr,"cavaco")&&(!d||b.fr.join()!==d.fr.join())).slice(0,4);
   const has=new Set([d,...bk].filter(Boolean).map(x=>x.fr.join()));
-  let res=[...(d?[d]:[]),...bk,...gen.filter(g=>!has.has(g.fr.join())).slice(0,Math.max(1,4-bk.length))];
-  if(/\/[A-G]/.test(name)){res=res.map(x=>baixoOk(name,x.fr,"cavaco")?x:{...x,semBaixo:true});res=[...res.filter(x=>!x.semBaixo),...res.filter(x=>x.semBaixo)]}
+  const res=[...(d?[d]:[]),...bk,...gen.filter(g=>!has.has(g.fr.join())).slice(0,Math.max(1,4-bk.length))];
   _shapeCache2.set(name,res);return res;
 }
 /* ================= servidor (Supabase) ================= */
@@ -2543,9 +2542,9 @@ function drawDrawer(){
     if($("af")) $("af").onsubmit=e=>{e.preventDefault();const u=$("au").value.trim();if(u&&!/^https:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(u))return toast("Use um link do YouTube");
       saveMeta(s.id,{bpm:(meta[s.id]||{}).bpm||null,aula:u||null},"Aula salva").then(closeDrawer)};
   } else if(dr.kind==="acorde"){
-    const vio=bancoShapes(dr.name,"violao").filter(b=>desenhoOk(dr.name,b.fr,"violao")),inst=vio.length&&dr.inst==="violao"?"violao":"cavaco";
+    const vio=(l=>[...l.filter(b=>baixoOk(dr.name,b.fr,"violao")),...l.filter(b=>!baixoOk(dr.name,b.fr,"violao"))])(bancoShapes(dr.name,"violao").filter(b=>desenhoOk(dr.name,b.fr,"violao"))),inst=vio.length&&dr.inst==="violao"?"violao":"cavaco";
     const all=inst==="violao"?vio:shapes(dr.name),sh=all[dr.i||0];
-    B.innerHTML=`<div class="diag"><div>${svgShape(sh,120)}</div><div><div class="nm">${esc(dr.name)}</div><p class="sub" style="margin:4px 0 10px">${all.length?(all.length>1?`Posição ${(dr.i||0)+1} de ${all.length}`:""):"Ainda sem desenho"}${sh&&shapeBase(sh)>1?`<br><b style="color:var(--ink)">Começa na ${shapeBase(sh)}ª casa</b>`:""}${sh&&sh.semBaixo?`<br><span>Sem o baixo ${esc(dr.name.split("/").pop())}: no cavaco fica o acorde de cima</span>`:""}</p>
+    B.innerHTML=`<div class="diag"><div>${svgShape(sh,120)}</div><div><div class="nm">${esc(dr.name)}</div><p class="sub" style="margin:4px 0 10px">${all.length?(all.length>1?`Posição ${(dr.i||0)+1} de ${all.length}`:""):"Ainda sem desenho"}${sh&&shapeBase(sh)>1?`<br><b style="color:var(--ink)">Começa na ${shapeBase(sh)}ª casa</b>`:""}</p>
      ${all.length>1?`<div style="display:flex;gap:6px"><button class="ghost" id="pp">‹</button><button class="ghost" id="pn">Outra posição ›</button></div>`:""}</div></div>
      ${vio.length?`<div class="chips" style="justify-content:center;margin-top:12px"><button class="chip ${inst==="cavaco"?"on":""}" id="inC">Cavaquinho</button><button class="chip ${inst==="violao"?"on":""}" id="inV">Violão</button></div>`:""}
      <p class="sub" style="margin-top:10px;text-align:center">${inst==="violao"?"Violão em Mi Lá Ré Sol Si Mi · corda 6 (Mi grave) à esquerda · × = não tocar":"Cavaquinho em Ré Sol Si Ré · corda 4 (Ré grave) à esquerda"}</p>`;
