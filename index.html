@@ -1621,7 +1621,7 @@ function desenhoOk(name,fr,inst){
     const sobra=a.req.size-vagas;if(falta.length>Math.max(0,sobra))return false;
     if(falta.some(x=>![2,5,9].includes(x)))return false;
   }
-  if((a.req.size<=1||a.raiz)&&!rel.has(0))return false;                      /* tríade precisa da tônica (tétrades podem vir sem, como no dicionário) */
+  if((a.req.size<=1||(a.raiz&&a.req.size<vagas))&&!rel.has(0))return false; /* com baixo fora do acorde, a tônica entra sempre que couber */                      /* tríade precisa da tônica (tétrades podem vir sem, como no dicionário) */
   return true;
 }
 const _shapeCache2=new Map();
